@@ -53,6 +53,18 @@
       <div class="dlg-head">
         <h2 id="person-title">Add person</h2>
         <div class="li-actions">
+          <button type="button" id="btn-scan-card">Scan business card</button>
+          <span class="info">
+            <button type="button" class="info-btn" aria-label="How to scan a business card with your iPhone" aria-describedby="card-info">i</button>
+            <span class="info-pop" id="card-info" role="tooltip">
+              <b>Scan a card with your iPhone (Camo)</b>
+              <span>1. Install <b>Camo</b> on your iPhone (App Store) and <b>Camo Studio</b> on this laptop.</span>
+              <span>2. Open Camo on the phone and connect it to the laptop (USB cable or the same Wi-Fi).</span>
+              <span>3. Click <b>Scan business card</b>, pick <b>Camo</b> from the camera list, hold the card in the frame and click <b>Capture</b>.</span>
+              <span>Claude reads the card (about 1–2¢), then you choose what to fill in. Your laptop webcam or a saved photo works too.</span>
+              <a href="https://reincubate.com/camo/" target="_blank" rel="noopener noreferrer">Get Camo ↗</a>
+            </span>
+          </span>
           <button type="button" id="btn-li-pdf">Fill from LinkedIn PDF</button>
           <span class="info">
             <button type="button" class="info-btn" aria-label="How to get a LinkedIn profile PDF" aria-describedby="li-info">i</button>
@@ -283,6 +295,30 @@
         <span class="spacer"></span>
         <button type="button" data-close>Close</button>
       </div>
+    </div>
+  </dialog>
+
+  <!-- Scan a business card: live camera (e.g. an iPhone through Camo), capture, then read with Claude -->
+  <dialog id="dlg-cam" class="wide">
+    <div class="cam-head">
+      <h2>Scan business card</h2>
+      <label class="cam-pick">Camera<select id="cam-select" aria-label="Camera"></select></label>
+    </div>
+    <div class="cam-stage">
+      <video id="cam-video" autoplay playsinline muted></video>
+      <img id="cam-still" alt="Captured business card" hidden>
+      <div class="cam-guide" aria-hidden="true"></div>
+      <p id="cam-empty" class="cam-empty" hidden></p>
+    </div>
+    <p id="cam-status" class="muted small cam-status"></p>
+    <div class="dlg-actions">
+      <button type="button" id="btn-cam-file">Choose photo…</button>
+      <input type="file" id="cam-file" accept="image/*" hidden>
+      <span class="spacer"></span>
+      <button type="button" data-close>Cancel</button>
+      <button type="button" id="btn-cam-retake" hidden>Retake</button>
+      <button type="button" id="btn-cam-capture" class="primary">Capture</button>
+      <button type="button" id="btn-cam-read" class="primary" hidden>Read card</button>
     </div>
   </dialog>
 

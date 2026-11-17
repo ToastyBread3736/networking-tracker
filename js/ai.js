@@ -287,6 +287,48 @@
     return out;
   }
 
+  // ---------- read a business card photo ----------
+  const CARD_SCHEMA = {
+    type: 'object',
+    properties: {
+      isBusinessCard: { type: 'boolean', description: 'false if the image is not a business card or no contact details are readable' },
+      firstName: { type: 'string' },
+      lastName: { type: 'string' },
+      title: { type: 'string', description: 'job title as printed' },
+      company: { type: 'string', description: 'company, university, lab or organization' },
+      department: { type: 'string' },
+      email: { type: 'string' },
+      phone: { type: 'string', description: 'main phone (mobile if both are printed)' },
+      otherPhones: { type: 'string', description: 'other numbers with their labels, e.g. "Office: 865-555-0100; Fax: …"' },
+      website: { type: 'string' },
+      linkedin: { type: 'string', description: 'LinkedIn URL or handle if printed' },
+      city: { type: 'string' },
+      state: { type: 'string', description: 'two-letter US state code when in the US, otherwise region/country' },
+      address: { type: 'string', description: 'full street address as printed' },
+      otherText: { type: 'string', description: 'anything else printed that might matter (degrees, certifications, tagline, social handles); "" if none' },
+    },
+    required: ['isBusinessCard', 'firstName', 'lastName', 'title', 'company', 'department', 'email', 'phone', 'otherPhones',
+      'website', 'linkedin', 'city', 'state', 'address', 'otherText'],
+    additionalProperties: false,
+  };
+
+  // imageBase64: JPEG data (no "data:" prefix), already scaled down to ≤1568px on the long side.
+  async function readBusinessCard(imageBase64, mediaType = 'image/jpeg') {
+    const resp = await send({
+      system: 'You read business cards. Copy text exactly as printed; never guess or invent details. Use "" for anything not on the card. If the photo is blurry, cut off, or not a business card, set isBusinessCard to false and leave the rest "".',
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: mediaType, data: imageBase64 } },
+          { type: 'text', text: 'Extract the contact details from this business card.' },
+        ],
+      }],
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: CARD_SCHEMA } },
+    });
+    try { return JSON.parse(textOf(resp)); }
+    catch { throw new AIError('Got an unexpected response format. Try again.'); }
+  }
+
   window.NT = window.NT || {};
-  NT.ai = { suggestIdeas, draftMessage, findOptions, rankByGoal, AIError };
+  NT.ai = { suggestIdeas, draftMessage, findOptions, rankByGoal, readBusinessCard, AIError };
 })();

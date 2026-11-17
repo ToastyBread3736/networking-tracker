@@ -714,7 +714,8 @@
   function openLiPreview(d) {
     const box = $('#li-fields');
     box.replaceChildren();
-    $('#li-title').textContent = `From LinkedIn: ${d.fullName}`;
+    // Shared by the LinkedIn PDF and business card readers: `d.source` names it, `d.notesText` overrides the notes.
+    $('#li-title').textContent = `From ${d.source || 'LinkedIn'}: ${d.fullName}`;
     const cur = k => (fp.elements[k].value || '').trim();
 
     // A simple field: ticked when the form's field is empty; unticked (showing what's there now) when it differs;
@@ -734,6 +735,8 @@
     fieldRow('email', 'Email', d.email, cur('email'));
     fieldRow('phone', 'Phone', d.phone, cur('phone'));
     fieldRow('linkedin', 'LinkedIn URL', d.linkedin, cur('linkedin'));
+    // A business card usually means you just met: offer today as the contact date for a potential connection.
+    if (d.contactDate && editingProspect) fieldRow('metDate', 'Contact date', d.contactDate, cur('metDate'));
 
     // Work: pick up to 3 roles; current ones are ticked when the form has no work yet.
     if (d.experience.length) {
@@ -771,16 +774,19 @@
     }
 
     // Notes: headline, skills, about, earlier roles and past education, appended to what's there.
-    const notes = liNotes(d);
+    const notes = d.notesText ?? liNotes(d);
     if (notes.split('\n').length > 1) {
-      const dup = d.headline && fp.elements.notes.value.includes(d.headline);
+      const key = d.headline || d.notesKey;
+      const dup = key && fp.elements.notes.value.includes(key);
       box.append(h('label', { class: 'li-row li-notes' },
         h('input', { type: 'checkbox', name: 'notes', checked: !dup }),
         h('span', { class: 'li-label' }, 'Add to notes'),
         h('span', { class: 'li-value' }, h('pre', { class: 'li-pre' }, notes))));
     }
 
-    if (!box.children.length) box.append(h('p', { class: 'muted' }, 'Everything in this PDF is already on the profile.'));
+    if (!box.children.length) {
+      box.append(h('p', { class: 'muted' }, `Everything ${d.source === 'business card' ? 'on this card' : 'in this PDF'} is already on the profile.`));
+    }
     dlgLi.showModal();
   }
 
@@ -792,6 +798,7 @@
     const filled = [];
     if (on('name')) { fp.elements.firstName.value = d.firstName; fp.elements.lastName.value = d.lastName; filled.push('name'); }
     for (const k of ['location', 'email', 'phone', 'linkedin']) if (on(k)) { fp.elements[k].value = d[k]; filled.push(k === 'linkedin' ? 'LinkedIn URL' : k); }
+    if (on('metDate')) { fp.elements.metDate.value = d.contactDate; filled.push('contact date'); }
     const jobs = [...fli.querySelectorAll('input[name=job]:checked')].map(c => d.experience[Number(c.value)]).slice(0, 3);
     if (jobs.length) { fillRepeat(REPEAT.jobs, jobs.map(x => ({ title: x.title, company: x.company }))); filled.push('work'); }
     if (on('student')) {
@@ -804,13 +811,188 @@
     }
     if (on('notes')) {
       const n = fp.elements.notes;
-      n.value = (n.value.trim() ? n.value.trim() + '\n\n' : '') + liNotes(d);
+      n.value = (n.value.trim() ? n.value.trim() + '\n\n' : '') + (d.notesText ?? liNotes(d));
       filled.push('notes');
     }
     dlgLi.close();
     liData = null;
     toast(filled.length ? `Filled in ${filled.join(', ')}. Check it, then Save.` : 'Nothing filled in');
   });
+
+  // ---------- scan a business card ----------
+  // Shows a live camera (an iPhone through Camo shows up as a normal webcam), captures one frame, and has Claude
+  // read it. The result goes into the same preview as the LinkedIn PDF, so nothing is filled in without a look.
+  const dlgCam = $('#dlg-cam');
+  const camVideo = $('#cam-video'), camStill = $('#cam-still'), camSel = $('#cam-select');
+  const CAM_KEY = 'nt.camera.v1'; // the camera you picked last time (this browser only)
+  const MAX_EDGE = 1568;          // Claude's recommended long edge; bigger only costs more
+  let camStream = null, camShot = null, camReading = false;
+
+  const savedCam = () => { try { return localStorage.getItem(CAM_KEY) || ''; } catch { return ''; } };
+  const saveCam = id => { try { id ? localStorage.setItem(CAM_KEY, id) : localStorage.removeItem(CAM_KEY); } catch {} };
+
+  function camStatus(msg = '', { error = false, busy = false } = {}) {
+    const el = $('#cam-status');
+    el.replaceChildren();
+    el.classList.toggle('error', error);
+    if (busy) el.append(h('span', { class: 'spinner' }));
+    if (msg) el.append(msg);
+  }
+  function camMessage(msg) { const el = $('#cam-empty'); el.hidden = !msg; el.textContent = msg || ''; }
+  function camMode(still) {
+    camVideo.hidden = still;
+    camStill.hidden = !still;
+    $('.cam-guide').hidden = still;
+    $('#btn-cam-capture').hidden = still;
+    $('#btn-cam-retake').hidden = !still;
+    $('#btn-cam-read').hidden = !still;
+  }
+  function stopCam() {
+    if (camStream) camStream.getTracks().forEach(t => t.stop());
+    camStream = null;
+    camVideo.srcObject = null;
+  }
+
+  async function startCam(deviceId) {
+    stopCam();
+    camMessage('');
+    if (!navigator.mediaDevices?.getUserMedia) {
+      camMessage("This browser won't open a camera for this page. Use Choose photo… instead.");
+      return;
+    }
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), width: { ideal: 1920 }, height: { ideal: 1080 } },
+      });
+    } catch (err) {
+      if (deviceId) { saveCam(''); return startCam(); } // the saved camera isn't connected right now
+      camMessage(err.name === 'NotAllowedError'
+        ? 'Camera access is blocked. Allow it with the camera icon in the address bar, then reopen this window. Or use Choose photo….'
+        : err.name === 'NotFoundError'
+          ? 'No camera found. Open Camo on your iPhone and Camo Studio on this laptop, then reopen this window.'
+          : `Couldn't start the camera: ${err.message || err.name}`);
+      return;
+    }
+    if (!dlgCam.open) { stopCam(); return; } // closed while the camera was starting
+    camVideo.srcObject = camStream;
+    // Camera names are only available after permission is granted, so list them now.
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const active = camStream.getVideoTracks()[0]?.getSettings().deviceId || '';
+    camSel.replaceChildren(...cams.map((c, i) => h('option', { value: c.deviceId }, c.label || `Camera ${i + 1}`)));
+    camSel.value = active;
+    // First time: switch to Camo if it's connected, since that's the iPhone.
+    if (!deviceId) {
+      const camo = cams.find(c => /camo/i.test(c.label));
+      if (camo && camo.deviceId !== active) return startCam(camo.deviceId);
+    }
+  }
+
+  // Draws a video frame or image onto a canvas no bigger than MAX_EDGE and returns a JPEG data URL.
+  function toJpeg(source, w, hgt) {
+    const scale = Math.min(1, MAX_EDGE / Math.max(w, hgt));
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * scale);
+    c.height = Math.round(hgt * scale);
+    c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.9);
+  }
+  function useShot(dataUrl) {
+    camShot = dataUrl.split(',')[1];
+    camStill.src = dataUrl;
+    camMode(true);
+    camStatus('Check that the text is sharp, then click Read card.');
+    $('#btn-cam-read').focus();
+  }
+  function capture() {
+    if (!camVideo.videoWidth) { camStatus("The camera isn't ready yet.", { error: true }); return; }
+    useShot(toJpeg(camVideo, camVideo.videoWidth, camVideo.videoHeight));
+  }
+  function useImageFile(file) {
+    if (!file || !/^image\//.test(file.type)) { camStatus('That file isn\'t an image.', { error: true }); return; }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { useShot(toJpeg(img, img.naturalWidth, img.naturalHeight)); URL.revokeObjectURL(url); };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      camStatus("Couldn't open that image. iPhone HEIC photos need to be saved as JPG first.", { error: true });
+    };
+    img.src = url;
+  }
+
+  // Business card -> the shared preview's data shape.
+  function cardToData(c) {
+    const li = (c.linkedin || '').trim();
+    const linkedin = /linkedin\.com\//i.test(li) ? 'https://' + li.replace(/^https?:\/\//i, '') : /^in\/[\w-]+\/?$/i.test(li) ? `https://www.linkedin.com/${li}` : '';
+    const notesText = [
+      `From business card (${S.todayISO()}):`,
+      c.department ? `Department: ${c.department}` : null,
+      c.website ? `Website: ${c.website}` : null,
+      c.address ? `Address: ${c.address}` : null,
+      c.otherPhones ? `Other numbers: ${c.otherPhones}` : null,
+      c.otherText ? `Also on the card: ${c.otherText}` : null,
+    ].filter(Boolean).join('\n');
+    return {
+      source: 'business card',
+      fullName: [c.firstName, c.lastName].filter(Boolean).join(' ') || 'business card',
+      firstName: c.firstName, lastName: c.lastName,
+      location: [c.city, c.state].filter(Boolean).join(', '),
+      email: c.email, phone: c.phone, linkedin,
+      experience: c.title || c.company ? [{ title: c.title, company: c.company, start: '', end: '', current: true }] : [],
+      education: [],
+      notesText,
+      notesKey: c.website || c.address || '',
+      contactDate: S.todayISO(),
+    };
+  }
+
+  async function readCard() {
+    if (!camShot || camReading) return;
+    camReading = true;
+    $('#btn-cam-read').disabled = $('#btn-cam-retake').disabled = true;
+    camStatus('Reading the card…', { busy: true });
+    try {
+      const card = await NT.ai.readBusinessCard(camShot);
+      if (!card.isBusinessCard) throw new Error("Couldn't read a business card in that photo. Retake it closer, flat, and without glare.");
+      liData = cardToData(card);
+      dlgCam.close();
+      openLiPreview(liData);
+    } catch (err) {
+      camStatus(err.message || String(err), { error: true });
+    } finally {
+      camReading = false;
+      $('#btn-cam-read').disabled = $('#btn-cam-retake').disabled = false;
+    }
+  }
+
+  $('#btn-scan-card').addEventListener('click', () => {
+    camShot = null;
+    camMode(false);
+    camStatus('Hold the card inside the frame, then Capture (or press Space).');
+    dlgCam.showModal();
+    startCam(savedCam());
+  });
+  themedSelect(camSel);
+  camSel.addEventListener('change', () => { saveCam(camSel.value); camMode(false); startCam(camSel.value); });
+  $('#btn-cam-capture').addEventListener('click', capture);
+  $('#btn-cam-retake').addEventListener('click', () => {
+    camShot = null;
+    camMode(false);
+    camStatus('Hold the card inside the frame, then Capture (or press Space).');
+    if (!camStream) startCam(savedCam());
+  });
+  $('#btn-cam-read').addEventListener('click', readCard);
+  $('#btn-cam-file').addEventListener('click', () => $('#cam-file').click());
+  $('#cam-file').addEventListener('change', e => { useImageFile(e.target.files[0]); e.target.value = ''; });
+  dlgCam.addEventListener('keydown', e => {
+    if (e.key === ' ' && !camVideo.hidden && !e.target.closest('select, .select-btn, input')) { e.preventDefault(); capture(); }
+  });
+  document.addEventListener('paste', e => { // paste a photo (e.g. copied from Photos) while the window is open
+    if (!dlgCam.open) return;
+    const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+    if (item) { e.preventDefault(); useImageFile(item.getAsFile()); }
+  });
+  dlgCam.addEventListener('close', () => { stopCam(); camShot = null; });
 
   $('#btn-delete').addEventListener('click', () => {
     const p = byId(editingId);
