@@ -881,10 +881,13 @@
     const active = camStream.getVideoTracks()[0]?.getSettings().deviceId || '';
     camSel.replaceChildren(...cams.map((c, i) => h('option', { value: c.deviceId }, c.label || `Camera ${i + 1}`)));
     camSel.value = active;
-    // First time: switch to Camo if it's connected, since that's the iPhone.
+    // First time (nothing picked yet): prefer a phone camera over the laptop webcam. An iPhone shows up through
+    // Camo; an Android phone through Windows Phone Link's connected camera, which Windows usually names
+    // "Windows Virtual Camera". Whatever you pick in the list is remembered, so other names still work.
     if (!deviceId) {
-      const camo = cams.find(c => /camo/i.test(c.label));
-      if (camo && camo.deviceId !== active) return startCam(camo.deviceId);
+      const phone = cams.find(c => /camo/i.test(c.label)) ||
+        cams.find(c => /windows virtual camera|phone link|connected camera/i.test(c.label));
+      if (phone && phone.deviceId !== active) return startCam(phone.deviceId);
     }
   }
 
