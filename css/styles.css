@@ -745,18 +745,16 @@ dialog {
   transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-slow) var(--ease-spring),
     overlay var(--dur-base) allow-discrete, display var(--dur-base) allow-discrete;
 }
-@starting-style { dialog[open] { opacity: 0; transform: translateY(10px) scale(.98); } }
+/* popup windows grow from 90% (and shrink back to it on close), the same as the menus and popovers */
+@starting-style { dialog[open] { opacity: 0; transform: scale(.9); } }
 dialog:not([open]) {
-  opacity: 0; transform: translateY(4px) scale(.99);
+  opacity: 0; transform: scale(.9);
   transition: opacity var(--dur-fast) var(--ease-in), transform var(--dur-fast) var(--ease-in),
     overlay var(--dur-fast) allow-discrete, display var(--dur-fast) allow-discrete;
 }
 dialog::backdrop { transition: background-color var(--dur-base) var(--ease-out), overlay var(--dur-base) allow-discrete, display var(--dur-base) allow-discrete; }
 @starting-style { dialog[open]::backdrop { background-color: transparent; } }
 dialog:not([open])::backdrop { background-color: transparent; }
-/* the command menu is opened all the time: fade only, quickly */
-dialog.cmd, dialog.cmd:not([open]) { transform: none; transition-duration: var(--dur-fast); }
-@starting-style { dialog.cmd[open] { opacity: 0; transform: none; } }
 
 .toast {
   transition: opacity var(--dur-base) var(--ease-out), translate var(--dur-slow) var(--ease-spring), scale var(--dur-slow) var(--ease-spring);
