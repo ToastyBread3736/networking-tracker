@@ -85,12 +85,21 @@
   }, { passive: false });
 
   // Rubber band: past the edge, the content moves with growing resistance (it can never pass MAX px), then
-  // springs back once the wheel goes quiet. A new wheel event picks up from wherever the spring is, so it's
-  // interruptible. With reduced motion it's a hard stop.
+  // springs back as soon as real input stops. No timers, flags or CSS transitions: one rAF loop runs while the
+  // content is stretched. Each frame it either holds (input in the last IDLE ms) or follows a critically damped
+  // spring from the current offset and velocity, so any new input takes over on the spot.
+  // - Reversing while stretched first eats the stretch, and the rest of that same wheel delta scrolls the popup.
+  // - Pulling again mid-spring keeps building from the current offset.
+  // - Trackpad momentum (same direction, shrinking deltas) is ignored, so a fling's tail doesn't hold or re-pull it.
+  // - Wheel events are only cancelled while stretched or pushing past an edge; otherwise scrolling is native.
+  // Touch keeps the browser's own bounce (overscroll-behavior: contain leaves it in place). Reduced motion: hard stop.
   function rubberBand(box) {
-    const MAX = 56, K = 220;                 // max stretch (px), and how quickly resistance builds
-    const STIFF = 320, DAMP = 32;            // spring back: close to critically damped, so no wobble
-    let pull = 0, offset = 0, vel = 0, raf = 0, quiet = 0, last = 0;
+    const MAX = 56, K = 220;   // max stretch (px), and how quickly resistance builds
+    const W = 26;              // spring angular frequency: critically damped, settles in ~330 ms from a full stretch
+    const IDLE = 70;           // ms without real input before the spring takes over
+    let offset = 0, vel = 0, raf = 0;
+    let lastInput = 0, spring = null; // spring: { x0, v0, t0 } while springing back, null while held
+    let prev = { t: 0, abs: 0, sign: 0 }; // previous wheel event, for momentum detection
     const stretch = p => Math.sign(p) * MAX * (1 - 1 / (1 + Math.abs(p) / K));
     const unstretch = o => Math.sign(o) * K * (1 / (1 - Math.min(Math.abs(o), MAX - 0.01) / MAX) - 1);
     // The offset only applies while stretched, so at rest nothing is translated (a translate, even 0, would change
@@ -99,20 +108,25 @@
       box.style.setProperty('--overscroll', offset.toFixed(2) + 'px');
       box.classList.toggle('overscrolling', offset !== 0);
     };
-    function springBack() {
-      cancelAnimationFrame(raf);
-      last = performance.now();
-      const step = now => {
-        const dt = Math.min(0.032, (now - last) / 1000);
-        last = now;
-        vel += (-STIFF * offset - DAMP * vel) * dt;
-        offset += vel * dt;
-        if (Math.abs(offset) < 0.1 && Math.abs(vel) < 1) { offset = 0; vel = 0; draw(); return; }
-        draw();
-        raf = requestAnimationFrame(step);
-      };
-      raf = requestAnimationFrame(step);
+    // One loop while stretched: hold during input, otherwise spring from wherever the offset and velocity are now.
+    function frame(now) {
+      raf = 0;
+      if (offset === 0) { vel = 0; spring = null; return; }
+      if (now - lastInput < IDLE) {
+        spring = null; // still being pushed: hold
+      } else {
+        if (!spring) spring = { x0: offset, v0: vel, t0: now };
+        // Critically damped spring, closed form (exact at any frame rate): x(t) = (x0 + (v0 + W x0) t) e^(-W t)
+        const t = (now - spring.t0) / 1000, b = spring.v0 + W * spring.x0, decay = Math.exp(-W * t);
+        offset = (spring.x0 + b * t) * decay;
+        vel = (spring.v0 - W * b * t) * decay;
+        if (Math.abs(offset) < 0.3 && Math.abs(vel) < 10) { offset = 0; vel = 0; spring = null; }
+      }
+      draw();
+      if (offset !== 0) raf = requestAnimationFrame(frame);
     }
+    const run = () => { if (!raf) raf = requestAnimationFrame(frame); };
+
     box.addEventListener('wheel', e => {
       if (e.ctrlKey) return; // pinch-zoom on a trackpad
       const dlg = box.closest('dialog');
@@ -120,26 +134,38 @@
         const r = dlg.getBoundingClientRect();
         if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { e.preventDefault(); return; }
       }
-      // Something scrollable inside (a textarea, the timeline, a menu) handles its own wheel; contain stops the chain.
+      // Something scrollable inside (a textarea, the timeline, a menu) handles its own wheel.
       const inner = scrollableUpTo(e.target, box);
       if (inner && inner !== box) return;
       const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? box.clientHeight : 1);
+      if (!dy) return;
+      const now = performance.now(), abs = Math.abs(dy), sign = Math.sign(dy);
+      // Momentum: the trackpad's coasting tail arrives quickly, in the same direction, with shrinking deltas.
+      const momentum = sign === prev.sign && now - prev.t < 60 && abs < prev.abs * 0.98;
+      prev = { t: now, abs, sign };
       const atTop = box.scrollTop <= 0;
       const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 1;
-      if (offset !== 0 && pull === 0) pull = unstretch(offset); // caught mid-spring: continue from here
-      if (pull > 0) pull = Math.max(0, pull - dy);
-      else if (pull < 0) pull = Math.min(0, pull - dy);
-      else if (dy < 0 && atTop) pull = -dy;
-      else if (dy > 0 && atBottom) pull = -dy;
-      else return; // normal scrolling inside the popup
+      // offset > 0: stretched down from the top (pulling with dy < 0); offset < 0: stretched up from the bottom.
+      const pushing = (offset > 0 && dy < 0) || (offset < 0 && dy > 0) || (offset === 0 && ((dy < 0 && atTop) || (dy > 0 && atBottom)));
+      const reversing = (offset > 0 && dy > 0) || (offset < 0 && dy < 0);
+      if (!pushing && !reversing) return; // ordinary scrolling inside the popup: leave it native
       e.preventDefault();
-      if (!motionOK()) { pull = 0; return; } // reduced motion: hard stop at the edge
-      cancelAnimationFrame(raf);
+      if (!motionOK()) return; // reduced motion: hard stop at the edge
+      if (pushing) {
+        if (momentum) return; // a fling's tail: don't hold the stretch or add to it
+        offset = stretch(unstretch(offset) - dy); // keep building from the current offset
+      } else {
+        // Reversing: give the stretch back 1:1 on screen (no resistance going home); whatever is left of this
+        // delta scrolls the popup right away, so it's one continuous motion.
+        const next = offset - dy;
+        if (Math.sign(next) === Math.sign(offset)) offset = next;
+        else { offset = 0; box.scrollTop += -next; }
+      }
       vel = 0;
-      offset = stretch(pull);
+      spring = null;
+      lastInput = now;
       draw();
-      clearTimeout(quiet);
-      quiet = setTimeout(() => { pull = 0; springBack(); }, 90);
+      run();
     }, { passive: false });
   }
 
