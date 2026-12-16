@@ -28,23 +28,73 @@
 
   function persist() { S.savePeople(people); render(); }
 
-  let toastTimer;
-  function toast(msg, action) {
-    const t = $('#toast');
-    t.replaceChildren(h('span', {}, msg));
-    if (action) t.append(h('button', { onclick: () => { action.fn(); t.hidden = true; } }, action.label));
-    t.hidden = false;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (t.hidden = true), action ? action.ms || 6000 : 2500);
+  // ---------- motion ----------
+  // Frequency rule: things done all the time (typing, filtering, sorting, switching tabs, opening menus) are instant.
+  // Less frequent changes to the data (add, delete, log, move, import, undo) animate the rows into place with a View
+  // Transition, so you can see where things went. Everything is skipped with reduced motion.
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const motionOK = () => !reduceMotion.matches;
+  let vtDone = Promise.resolve(); // settles once the latest transition has updated the DOM
+  function withTransition(update) {
+    if (!document.startViewTransition || !motionOK()) { update(); return; }
+    vtDone = document.startViewTransition(update).updateCallbackDone.catch(() => {});
+  }
+  const vtName = p => 'view-transition-name: r-' + CSS.escape(p.id);
+  // Save now; redraw the list with rows moving to their new places.
+  function persistAnimated() { S.savePeople(people); withTransition(render); }
+  // Brief tint on a row that just changed, so the eye finds it (staging).
+  function flashRow(id) {
+    if (!motionOK()) return;
+    vtDone.then(() => flashRowNow(id)); // after the list is redrawn, or the flash lands on a row that's being replaced
+  }
+  function flashRowNow(id) {
+    const el = document.querySelector('#list .row[data-id="' + CSS.escape(id) + '"]');
+    if (!el) return;
+    const tint = getComputedStyle(document.documentElement).getPropertyValue('--accent-soft').trim();
+    el.animate([{ backgroundColor: tint }, { backgroundColor: 'transparent' }], { duration: 1100, easing: 'cubic-bezier(.2, .8, .2, 1)', delay: 200 });
+  }
+  // Short horizontal nudge on an error message (exaggerated feedback); restarts if the error repeats.
+  function nudge(el) {
+    el.classList.remove('nudge');
+    void el.offsetWidth;
+    el.classList.add('nudge');
   }
 
-  async function copy(text) {
+  let toastTimer, toastLeave;
+  function hideToast() {
+    const t = $('#toast');
+    if (t.hidden) return;
+    t.classList.add('leaving');
+    clearTimeout(toastLeave);
+    toastLeave = setTimeout(() => { t.hidden = true; t.classList.remove('leaving'); }, 140);
+  }
+  function toast(msg, action) {
+    const t = $('#toast');
+    const wasShown = !t.hidden && !t.classList.contains('leaving');
+    clearTimeout(toastLeave);
+    t.classList.remove('leaving');
+    t.replaceChildren(h('span', {}, msg));
+    if (action) t.append(h('button', { onclick: () => { action.fn(); hideToast(); } }, action.label));
+    t.hidden = false;
+    // Already showing: a small pop says "this is new" without replaying the entrance.
+    if (wasShown && motionOK()) t.animate([{ scale: '0.97' }, { scale: '1' }], { duration: 260, easing: 'cubic-bezier(.34, 1.4, .64, 1)' });
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, action ? action.ms || 6000 : 2500);
+  }
+
+  async function copy(text, btn) {
     try { await navigator.clipboard.writeText(text); }
     catch {
       const ta = h('textarea', { style: 'position:fixed;opacity:0' }); ta.value = text;
       document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove();
     }
-    toast('Copied to clipboard');
+    if (btn) { // confirm on the button that was clicked
+      if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+      clearTimeout(btn._copied);
+      btn.classList.add('copied');
+      btn.replaceChildren(ico('check', { size: 14 }), h('span', {}, 'Copied'));
+      btn._copied = setTimeout(() => { btn.textContent = btn.dataset.label; btn.classList.remove('copied'); }, 1400);
+    } else toast('Copied to clipboard');
   }
 
   function setBusy(btn, statusEl, busy, msg = '') {
@@ -65,6 +115,7 @@
   function showError(statusEl, err) {
     statusEl.replaceChildren(err.message || String(err));
     statusEl.classList.add('error');
+    nudge(statusEl);
   }
 
   // ---------- list ----------
@@ -169,7 +220,7 @@
   }
 
   function prospectRow(p) {
-    return h('div', { class: 'row prospect' },
+    return h('div', { class: 'row prospect', 'data-id': p.id, style: vtName(p) },
       p.metDate
         ? h('span', { class: 'due met', title: `Contact date: ${p.metDate}` }, shortDate(p.metDate))
         : h('span', { class: 'due notmet', title: "You haven't met yet" }, 'Not met'),
@@ -189,7 +240,7 @@
     if (p.prospect) return prospectRow(p);
     const d = S.dueInfo(p);
     const g = view.sort === 'goal' ? goalView.scores.get(p.id) : null;
-    return h('div', { class: 'row' },
+    return h('div', { class: 'row', 'data-id': p.id, style: vtName(p) },
       h('span', { class: `due ${d.status}`, title: d.dueDate ? `Next touchpoint: ${d.dueDate}` : 'No touchpoint logged yet' }, d.label),
       h('div', { class: 'who', title: 'Edit', onclick: () => openPerson(p.id) },
         h('span', { class: 'name' }, fullName(p), goalBadge(p)),
@@ -388,7 +439,8 @@
     if (!p.lastTouch || entry.date > p.lastTouch) p.lastTouch = entry.date;
     if (toProfile) p.notes = [p.notes, entry.note].filter(Boolean).join('\n');
     p.updatedAt = new Date().toISOString();
-    persist();
+    persistAnimated();
+    flashRow(p.id);
     // Keep an open edit dialog in sync without discarding unsaved edits in it.
     if (dlgPerson.open && editingId === p.id) {
       if (!fp.lastTouch.value || entry.date > fp.lastTouch.value) fp.lastTouch.value = entry.date;
@@ -401,7 +453,7 @@
     if (done) done();
     toast(`Logged ${entry.type.toLowerCase()} with ${p.firstName}`, {
       label: 'Undo',
-      fn: () => { Object.assign(p, prev); persist(); syncPersonForm(p); refreshTouchViews(p); },
+      fn: () => { Object.assign(p, prev); persistAnimated(); syncPersonForm(p); refreshTouchViews(p); flashRow(p.id); },
     });
   });
 
@@ -580,8 +632,9 @@
     if (!p) return;
     if (existing) people[people.indexOf(existing)] = p;
     else people.push(p);
-    persist();
     dlgPerson.close();
+    persistAnimated();
+    flashRow(p.id);
     if (promoting && existing) {
       const before = promoting;
       promoting = null;
@@ -591,7 +644,7 @@
           const i = people.findIndex(x => x.id === before.id);
           if (i < 0) return;
           people[i] = S.normalize(before);
-          persist();
+          persistAnimated();
         },
       });
     } else {
@@ -818,6 +871,7 @@
     const el = $('#cam-status');
     el.replaceChildren();
     el.classList.toggle('error', error);
+    if (error) nudge(el);
     if (busy) el.append(h('span', { class: 'spinner' }));
     if (msg) el.append(msg);
   }
@@ -989,9 +1043,9 @@
     if (!p) return;
     const idx = people.indexOf(p);
     people.splice(idx, 1);
-    persist();
     dlgPerson.close();
-    toast(`Deleted ${fullName(p)}`, { label: 'Undo', fn: () => { people.splice(idx, 0, p); persist(); } });
+    persistAnimated();
+    toast(`Deleted ${fullName(p)}`, { label: 'Undo', fn: () => { people.splice(idx, 0, p); persistAnimated(); flashRow(p.id); } });
   });
 
   // ---------- ideas & drafts dialog ----------
@@ -1075,10 +1129,11 @@
       h('li', {}, h('span', { title: x.date }, shortDate(x.date)), x.type, x.note ? h('span', { class: 'hn' }, x.note) : null)));
   }
 
-  function renderIdeas() {
+  function renderIdeas({ enter = false } = {}) {
     $('#ideas-list').replaceChildren(...ideasState.ideas.map((idea, i) =>
       h('button', {
-        class: 'idea' + (i === ideasState.selected ? ' selected' : ''),
+        class: 'idea' + (i === ideasState.selected ? ' selected' : '') + (enter ? ' enter' : ''),
+        style: enter ? '--i: ' + i : null,
         onclick: () => { ideasState.selected = i; $('#ideas-custom').value = ''; renderIdeas(); },
       },
         h('span', { class: 't' }, idea.title),
@@ -1108,11 +1163,12 @@
     if (ideasState.optionsFor && (!show || ideaKey(idea) !== ideasState.optionsFor)) clearOptions();
   }
 
-  function renderOptions() {
+  function renderOptions({ enter = false } = {}) {
     const cards = ideasState.options.map((o, i) => {
       const safeUrl = /^https?:\/\//i.test(o.url || '') ? o.url : null;
       return h('div', {
-        class: 'option' + (i === ideasState.option ? ' selected' : ''),
+        class: 'option' + (i === ideasState.option ? ' selected' : '') + (enter ? ' enter' : ''),
+        style: enter ? '--i: ' + i : null,
         role: 'button', tabindex: '0',
         title: i === ideasState.option ? 'Click again to stop using this' : 'Use this in the draft',
         onclick: e => {
@@ -1148,7 +1204,7 @@
       ideasState.note = out.note || '';
       ideasState.option = null;
       ideasState.optionsFor = key;
-      renderOptions();
+      renderOptions({ enter: true });
       const ran = `${out.searches} search${out.searches === 1 ? '' : 'es'}`;
       const ERR = {
         max_uses_exceeded: 'hit the search limit', too_many_requests: 'search was rate limited',
@@ -1171,7 +1227,7 @@
     const p = byId(ideasState.id);
     const idea = chosenIdea();
     if (!canSearch(idea)) return;
-    copy(NT.prompts.optionsCopyPrompt(p, S.getSettings(), currentMode(), idea, $('#ideas-focus').value.trim()));
+    copy(NT.prompts.optionsCopyPrompt(p, S.getSettings(), currentMode(), idea, $('#ideas-focus').value.trim()), $('#btn-copy-options-prompt'));
   });
 
   // Switching Build/Maintain here also updates the person's saved goal.
@@ -1203,7 +1259,7 @@
       ideasState.seen.push(...ideasState.ideas.map(i => i.title));
       ideasState.seen = ideasState.seen.slice(-40);
       ideasState.selected = null;
-      renderIdeas();
+      renderIdeas({ enter: true });
       setBusy(btn, st, false);
       btn.textContent = 'New ideas';
       st.textContent = 'Pick one, then draft a message.';
@@ -1218,7 +1274,7 @@
 
   $('#btn-copy-ideas-prompt').addEventListener('click', () => {
     const p = byId(ideasState.id);
-    copy(NT.prompts.ideasCopyPrompt(p, S.getSettings(), currentMode(), $('#ideas-focus').value.trim(), ideasState.seen));
+    copy(NT.prompts.ideasCopyPrompt(p, S.getSettings(), currentMode(), $('#ideas-focus').value.trim(), ideasState.seen), $('#btn-copy-ideas-prompt'));
   });
 
   function needIdea(st) {
@@ -1258,13 +1314,13 @@
     const idea = needIdea($('#draft-status'));
     if (!idea) return;
     $('#draft-status').replaceChildren();
-    copy(NT.prompts.draftCopyPrompt(p, S.getSettings(), currentMode(), NT.prompts.ideaWithOption(idea, selectedOption()), $('#draft-tone').value, currentExamples().text));
+    copy(NT.prompts.draftCopyPrompt(p, S.getSettings(), currentMode(), NT.prompts.ideaWithOption(idea, selectedOption()), $('#draft-tone').value, currentExamples().text), $('#btn-copy-draft-prompt'));
   });
 
   $('#btn-copy-draft').addEventListener('click', () => {
     const subj = $('#draft-subject').value.trim();
     const body = $('#draft-body').value;
-    copy(subj && !$('#draft-subject').hidden ? `Subject: ${subj}\n\n${body}` : body);
+    copy(subj && !$('#draft-subject').hidden ? `Subject: ${subj}\n\n${body}` : body, $('#btn-copy-draft'));
   });
 
   $('#btn-log-sent').addEventListener('click', () => {
@@ -1439,12 +1495,12 @@
     // Restore "About you" if this browser doesn't have it yet.
     const s = S.getSettings();
     if (pendingImport.me && !s.name) S.saveSettings({ ...s, ...pendingImport.me, apiKey: s.apiKey, model: s.model });
-    persist();
     dlgImport.close();
+    persistAnimated();
     toast(replace ? `Replaced everyone with ${incoming.length} imported people` : `Imported ${incoming.length} people`, {
       label: 'Undo',
       ms: 10000,
-      fn: () => { people = before.people; S.saveSettings(before.settings); persist(); },
+      fn: () => { people = before.people; S.saveSettings(before.settings); persistAnimated(); },
     });
     pendingImport = null;
   }

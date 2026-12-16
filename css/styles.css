@@ -177,9 +177,14 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
 button {
   width: auto; cursor: pointer; white-space: nowrap;
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1-5);
-  transition: background-color var(--dur-fast) var(--ease-in-out), border-color var(--dur-fast) var(--ease-in-out), color var(--dur-fast) var(--ease-in-out);
+  transition: background-color var(--dur-fast) var(--ease-in-out), border-color var(--dur-fast) var(--ease-in-out),
+    color var(--dur-fast) var(--ease-in-out), transform var(--dur-slow) var(--ease-spring);
 }
 button:hover { background-color: var(--surface-hover); }
+/* Press: a quick squeeze (anticipation), then a slight spring back on release (follow-through). */
+button:active:not(:disabled) { transform: scale(.97); transition-duration: var(--dur-fast), var(--dur-fast), var(--dur-fast), 60ms; transition-timing-function: var(--ease-out); }
+.idea:active:not(:disabled), .cal .day:active:not(:disabled) { transform: scale(.99); }
+.tabs .tab:active, .select-btn:active, .combo-toggle:active, .date-toggle:active { transform: none; } /* high-frequency: no squeeze */
 button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: var(--weight-medium); }
 button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 button.danger { color: var(--red); }
@@ -691,6 +696,70 @@ input[type="date"] { font-variant-numeric: tabular-nums; }
 .info-sub { margin-top: var(--space-1); font-weight: var(--weight-semibold); }
 #card-info { width: 330px; }
 .cam-tools .info-pop { right: -6px; }
+
+/* =====================================================================================================
+   Motion. Frequency rule: the more often something happens, the less it moves.
+   - Instant: tabs, filter/sort, typing, dropdown menus, hover.
+   - Fast fade (120ms): the command menu, popovers.
+   - Short rise (180-260ms): dialogs, toasts, new AI results, data changes (View Transitions).
+   Transitions (not keyframe chains) are used wherever possible so a new state interrupts the old one mid-way.
+   ===================================================================================================== */
+dialog {
+  opacity: 1; transform: none;
+  transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-slow) var(--ease-spring),
+    overlay var(--dur-base) allow-discrete, display var(--dur-base) allow-discrete;
+}
+@starting-style { dialog[open] { opacity: 0; transform: translateY(10px) scale(.98); } }
+dialog:not([open]) {
+  opacity: 0; transform: translateY(4px) scale(.99);
+  transition: opacity var(--dur-fast) var(--ease-in), transform var(--dur-fast) var(--ease-in),
+    overlay var(--dur-fast) allow-discrete, display var(--dur-fast) allow-discrete;
+}
+dialog::backdrop { transition: background-color var(--dur-base) var(--ease-out), overlay var(--dur-base) allow-discrete, display var(--dur-base) allow-discrete; }
+@starting-style { dialog[open]::backdrop { background-color: transparent; } }
+dialog:not([open])::backdrop { background-color: transparent; }
+/* the command menu is opened all the time: fade only, quickly */
+dialog.cmd, dialog.cmd:not([open]) { transform: none; transition-duration: var(--dur-fast); }
+@starting-style { dialog.cmd[open] { opacity: 0; transform: none; } }
+
+.toast {
+  transition: opacity var(--dur-base) var(--ease-out), translate var(--dur-slow) var(--ease-spring), scale var(--dur-slow) var(--ease-spring);
+}
+@starting-style { .toast { opacity: 0; translate: 0 12px; scale: .96; } }
+.toast.leaving { opacity: 0; translate: 0 6px; transition: opacity var(--dur-fast) var(--ease-in), translate var(--dur-fast) var(--ease-in); }
+
+/* new AI results: a short staggered rise draws the eye to them (staging) */
+.idea.enter, .option.enter { animation: rise var(--dur-slow) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 40ms); }
+#draft-out { transition: opacity var(--dur-base) var(--ease-out), translate var(--dur-base) var(--ease-out); }
+@starting-style { #draft-out { opacity: 0; translate: 0 6px; } }
+@keyframes rise { from { opacity: 0; translate: 0 6px; } }
+
+/* selection and success: color changes ease, they don't jump */
+.idea, .option, .li-row { transition: background-color var(--dur-fast) var(--ease-in-out), border-color var(--dur-fast) var(--ease-in-out), transform var(--dur-slow) var(--ease-spring); }
+button.copied { color: var(--green); }
+
+/* error: a short sideways nudge, slightly exaggerated so it's noticed */
+.nudge { animation: nudge var(--dur-slow) var(--ease-in-out); }
+@keyframes nudge { 20% { translate: -4px 0; } 45% { translate: 3px 0; } 70% { translate: -2px 0; } 100% { translate: 0 0; } }
+
+/* View Transitions for data changes: rows slide to their new place. The page itself doesn't cross-fade, and the
+   transition never blocks the pointer. */
+::view-transition { pointer-events: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-group(*) { animation-duration: var(--dur-slow); animation-timing-function: var(--ease-in-out); }
+::view-transition-old(*):only-child { animation: var(--dur-base) var(--ease-in) both vt-out; }
+::view-transition-new(*):only-child { animation: var(--dur-slow) var(--ease-out) both vt-in; }
+@keyframes vt-out { to { opacity: 0; scale: .98; } }
+@keyframes vt-in { from { opacity: 0; scale: .98; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, ::backdrop {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important;
+    transition-duration: .01ms !important; transition-delay: 0ms !important; scroll-behavior: auto !important;
+  }
+  .sk, .goal-score.sk-chip { animation: none; } /* placeholders stay, without the shimmer */
+  .spinner { animation: spin 1.4s linear infinite !important; } /* the one essential loading cue, slowed */
+}
 
 /* =====================================================================================================
    Hit areas (Fitts's law): small targets get an invisible larger hit box without changing the layout.
