@@ -155,8 +155,6 @@ html.scroll-locked { overflow: hidden; }
 dialog, .cmd-list { overscroll-behavior: contain; }
 dialog { overflow-y: auto; }
 dialog.cmd { overflow: hidden; }
-/* Rubber band at a popup's edges: the content (not the window) moves by --overscroll, set from JS. */
-dialog.overscrolling:not(.cmd) > :not(.combo-menu):not(.cal):not(.action-menu), .cmd-list.overscrolling > * { translate: 0 var(--overscroll, 0px); }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); }
 h1, h2, h3 { margin: 0; font-weight: var(--weight-semibold); line-height: var(--leading-tight); }

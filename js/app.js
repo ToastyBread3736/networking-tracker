@@ -43,14 +43,12 @@
 
   // ---------- popups keep their scrolling to themselves ----------
   // Every popup is a native <dialog>, so this is done once for all of them:
-  // 1. CSS overscroll-behavior: contain on every scroll area inside a popup (no scroll chaining).
+  // 1. CSS overscroll-behavior: contain on the popup's scroller (no scroll chaining); at an edge it just stops.
   // 2. While any popup is open, the page behind is locked (html overflow: hidden; scrollbar-gutter: stable keeps
   //    the layout from shifting). On iOS Safari, overflow: hidden alone doesn't stop touch scrolling, so a
   //    touchmove guard blocks any drag that isn't inside something in the popup that can scroll. The lock is
   //    counted from the open dialogs, so stacked popups only unlock when the last one closes, and the page is put
   //    back exactly where it was.
-  // 3. Wheel/trackpad at a popup's top or bottom edge: a small rubber band (desktop browsers mostly lack one).
-  //    Touch keeps the browser's own bounce, which overscroll-behavior: contain leaves in place.
   const html = document.documentElement;
   let lockedY = null;
   function syncScrollLock() {
@@ -83,91 +81,6 @@
     const onBackdrop = e.target === top && t && (t.clientX < r.left || t.clientX > r.right || t.clientY < r.top || t.clientY > r.bottom);
     if (onBackdrop || !scrollableUpTo(e.target, top)) e.preventDefault();
   }, { passive: false });
-
-  // Rubber band: past the edge, the content moves with growing resistance (it can never pass MAX px), then
-  // springs back as soon as real input stops. No timers, flags or CSS transitions: one rAF loop runs while the
-  // content is stretched. Each frame it either holds (input in the last IDLE ms) or follows a critically damped
-  // spring from the current offset and velocity, so any new input takes over on the spot.
-  // - Reversing while stretched first eats the stretch, and the rest of that same wheel delta scrolls the popup.
-  // - Pulling again mid-spring keeps building from the current offset.
-  // - Trackpad momentum (same direction, shrinking deltas) is ignored, so a fling's tail doesn't hold or re-pull it.
-  // - Wheel events are only cancelled while stretched or pushing past an edge; otherwise scrolling is native.
-  // Touch keeps the browser's own bounce (overscroll-behavior: contain leaves it in place). Reduced motion: hard stop.
-  function rubberBand(box) {
-    const MAX = 56, K = 220;   // max stretch (px), and how quickly resistance builds
-    const W = 26;              // spring angular frequency: critically damped, settles in ~330 ms from a full stretch
-    const IDLE = 70;           // ms without real input before the spring takes over
-    let offset = 0, vel = 0, raf = 0;
-    let lastInput = 0, spring = null; // spring: { x0, v0, t0 } while springing back, null while held
-    let prev = { t: 0, abs: 0, sign: 0 }; // previous wheel event, for momentum detection
-    const stretch = p => Math.sign(p) * MAX * (1 - 1 / (1 + Math.abs(p) / K));
-    const unstretch = o => Math.sign(o) * K * (1 / (1 - Math.min(Math.abs(o), MAX - 0.01) / MAX) - 1);
-    // The offset only applies while stretched, so at rest nothing is translated (a translate, even 0, would change
-    // how the fixed-position menus inside are placed).
-    const draw = () => {
-      box.style.setProperty('--overscroll', offset.toFixed(2) + 'px');
-      box.classList.toggle('overscrolling', offset !== 0);
-    };
-    // One loop while stretched: hold during input, otherwise spring from wherever the offset and velocity are now.
-    function frame(now) {
-      raf = 0;
-      if (offset === 0) { vel = 0; spring = null; return; }
-      if (now - lastInput < IDLE) {
-        spring = null; // still being pushed: hold
-      } else {
-        if (!spring) spring = { x0: offset, v0: vel, t0: now };
-        // Critically damped spring, closed form (exact at any frame rate): x(t) = (x0 + (v0 + W x0) t) e^(-W t)
-        const t = (now - spring.t0) / 1000, b = spring.v0 + W * spring.x0, decay = Math.exp(-W * t);
-        offset = (spring.x0 + b * t) * decay;
-        vel = (spring.v0 - W * b * t) * decay;
-        if (Math.abs(offset) < 0.3 && Math.abs(vel) < 10) { offset = 0; vel = 0; spring = null; }
-      }
-      draw();
-      if (offset !== 0) raf = requestAnimationFrame(frame);
-    }
-    const run = () => { if (!raf) raf = requestAnimationFrame(frame); };
-
-    box.addEventListener('wheel', e => {
-      if (e.ctrlKey) return; // pinch-zoom on a trackpad
-      const dlg = box.closest('dialog');
-      if (e.target === dlg) { // over the backdrop: nothing to scroll there
-        const r = dlg.getBoundingClientRect();
-        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { e.preventDefault(); return; }
-      }
-      // Something scrollable inside (a textarea, the timeline, a menu) handles its own wheel.
-      const inner = scrollableUpTo(e.target, box);
-      if (inner && inner !== box) return;
-      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? box.clientHeight : 1);
-      if (!dy) return;
-      const now = performance.now(), abs = Math.abs(dy), sign = Math.sign(dy);
-      // Momentum: the trackpad's coasting tail arrives quickly, in the same direction, with shrinking deltas.
-      const momentum = sign === prev.sign && now - prev.t < 60 && abs < prev.abs * 0.98;
-      prev = { t: now, abs, sign };
-      const atTop = box.scrollTop <= 0;
-      const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 1;
-      // offset > 0: stretched down from the top (pulling with dy < 0); offset < 0: stretched up from the bottom.
-      const pushing = (offset > 0 && dy < 0) || (offset < 0 && dy > 0) || (offset === 0 && ((dy < 0 && atTop) || (dy > 0 && atBottom)));
-      const reversing = (offset > 0 && dy > 0) || (offset < 0 && dy < 0);
-      if (!pushing && !reversing) return; // ordinary scrolling inside the popup: leave it native
-      e.preventDefault();
-      if (!motionOK()) return; // reduced motion: hard stop at the edge
-      if (pushing) {
-        if (momentum) return; // a fling's tail: don't hold the stretch or add to it
-        offset = stretch(unstretch(offset) - dy); // keep building from the current offset
-      } else {
-        // Reversing: give the stretch back 1:1 on screen (no resistance going home); whatever is left of this
-        // delta scrolls the popup right away, so it's one continuous motion.
-        const next = offset - dy;
-        if (Math.sign(next) === Math.sign(offset)) offset = next;
-        else { offset = 0; box.scrollTop += -next; }
-      }
-      vel = 0;
-      spring = null;
-      lastInput = now;
-      draw();
-      run();
-    }, { passive: false });
-  }
 
   // ---------- motion ----------
   // Frequency rule: things done all the time (typing, filtering, sorting, switching tabs, opening menus) are instant.
@@ -1705,10 +1618,7 @@
   // ---------- wiring ----------
   document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
   document.querySelectorAll('dialog').forEach(closeOnClickOutside);
-  document.querySelectorAll('dialog').forEach(d => {
-    new MutationObserver(syncScrollLock).observe(d, { attributes: true, attributeFilter: ['open'] });
-    rubberBand(d.classList.contains('cmd') ? d.querySelector('.cmd-list') : d); // the command menu scrolls its list, not itself
-  });
+  document.querySelectorAll('dialog').forEach(d => new MutationObserver(syncScrollLock).observe(d, { attributes: true, attributeFilter: ['open'] }));
   $('#btn-add').addEventListener('click', () => openPerson(null, { prospect: view.tab === 'potential' }));
   $('#search').addEventListener('input', e => { view.query = e.target.value; render(); });
   $('#filter').addEventListener('change', e => { view.filter = e.target.value; render(); });
