@@ -1723,6 +1723,120 @@
   document.querySelectorAll('.tabs .tab').forEach(t => t.addEventListener('click', () => setTab(t.dataset.tab)));
   for (const o of $('#sort').options) o.hidden = !!o.dataset.tab && o.dataset.tab !== view.tab;
 
+  // ---------- command menu (Ctrl+K / ⌘K) ----------
+  // One place to find anyone and run any action from the keyboard. With nothing typed it shows the common actions
+  // and who's overdue; typing filters people first (name, role, company, city, tags), then actions.
+  const dlgCmd = $('#dlg-cmd'), cmdInput = $('#cmd-input'), cmdList = $('#cmd-list');
+  const MOD = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
+  let cmdItems = [], cmdActive = 0;
+  const kbd = (...keys) => h('span', { class: 'keys' }, keys.map(k => h('kbd', {}, k)));
+  $('#cmd-foot').append(
+    h('span', {}, kbd('↑', '↓'), ' move'), h('span', {}, kbd('↵'), ' open'),
+    h('span', { class: 'person-hint' }, kbd(MOD, '↵'), ' ideas & drafts'), h('span', { class: 'person-hint log-hint' }, kbd('Alt', '↵'), ' log touchpoint'));
+
+  const cmdActions = () => [
+    { icon: 'plus', label: 'Add person', words: 'new create contact', keys: ['N'], common: true, run: () => openPerson() },
+    { icon: 'plus', label: 'Add potential connection', words: 'new create prospect', common: true, run: () => { setTab('potential'); openPerson(null, { prospect: true }); } },
+    { icon: 'arrow-right', label: 'Go to Network', words: 'tab list', run: () => setTab('network') },
+    { icon: 'arrow-right', label: 'Go to Potential connections', words: 'tab list prospects', run: () => setTab('potential') },
+    { icon: 'search', label: 'Search the list', words: 'filter find', keys: ['/'], run: () => $('#search').focus() },
+    { icon: 'settings', label: 'Settings', words: 'api key preferences resume goal examples', common: true, run: () => $('#btn-settings').click() },
+    { icon: 'upload', label: 'Import…', words: 'json restore merge replace', common: true, run: () => importJSON() },
+    { icon: 'download', label: 'Export', words: 'json backup download', common: true, run: () => exportJSON() },
+  ];
+
+  function cmdRender() {
+    const q = fold(cmdInput.value.trim());
+    const words = q.split(' ').filter(Boolean);
+    const hit = text => words.every(w => text.includes(w));
+    // Nothing typed: only the five most-used actions, so the list stays short; the rest appear when you type.
+    const acts = cmdActions().filter(a => (q ? hit(fold(a.label + ' ' + a.words)) : a.common));
+    const due = p => (p.prospect ? (contactByDays(p) ?? 9999) : S.dueInfo(p).days);
+    const ppl = q
+      ? people.map(p => ({ p, name: fold(fullName(p)) }))
+          .filter(x => hit(fold([fullName(x.p), ...x.p.jobs.flatMap(j => [j.title, j.company]), x.p.location, x.p.metAt, ...x.p.tags].join(' '))))
+          .sort((a, b) => (b.name.startsWith(q) - a.name.startsWith(q)) || a.name.localeCompare(b.name))
+          .slice(0, 8).map(x => x.p)
+      : people.filter(isOverdue).sort((a, b) => due(a) - due(b)).slice(0, 5);
+    const personItem = p => {
+      const late = isOverdue(p);
+      const when = p.prospect ? (p.contactBy ? (late ? 'Contact by ' + shortDate(p.contactBy) + ' (missed)' : 'Contact by ' + shortDate(p.contactBy)) : 'Potential connection') : S.dueInfo(p).label;
+      return {
+        icon: 'user', label: fullName(p), sub: subtitle(p) === '—' ? '' : subtitle(p), when, late, person: p,
+        run: () => openPerson(p.id), alt: p.prospect ? null : () => openLog(p.id), mod: () => openIdeas(p.id),
+      };
+    };
+    const groups = q
+      ? [['People', ppl.map(personItem)], ['Actions', acts]]
+      : [['Overdue', ppl.map(personItem)], ['Actions', acts]];
+    cmdItems = [];
+    const els = [];
+    for (const [title, items] of groups) {
+      if (!items.length) continue;
+      els.push(h('li', { class: 'cmd-group', role: 'presentation' }, title));
+      for (const it of items) {
+        const i = cmdItems.push(it) - 1;
+        els.push(h('li', {
+          id: 'cmd-' + i, class: 'cmd-item', role: 'option',
+          onmousemove: () => { if (cmdActive !== i) { cmdActive = i; cmdHighlight(); } },
+          onmousedown: e => { e.preventDefault(); cmdRun(i, e); },
+        }, ico(it.icon), h('span', { class: 'cmd-label' }, it.label),
+          h('span', { class: 'cmd-sub' }, it.sub || ''),
+          it.when ? h('span', { class: 'cmd-when' + (it.late ? ' late' : '') }, it.when) : null,
+          it.keys ? kbd(...it.keys) : null));
+      }
+    }
+    if (!cmdItems.length) els.push(h('li', { class: 'cmd-empty', role: 'presentation' }, 'No matches. Try a name, company, city or tag.'));
+    cmdList.replaceChildren(...els);
+    cmdActive = 0;
+    cmdHighlight();
+  }
+  function cmdHighlight() {
+    cmdList.querySelectorAll('.cmd-item').forEach((li, i) => {
+      const on = i === cmdActive;
+      li.classList.toggle('active', on);
+      li.setAttribute('aria-selected', on);
+      if (on) li.scrollIntoView({ block: 'nearest' });
+    });
+    const it = cmdItems[cmdActive];
+    if (it) cmdInput.setAttribute('aria-activedescendant', 'cmd-' + cmdActive); else cmdInput.removeAttribute('aria-activedescendant');
+    dlgCmd.classList.toggle('on-person', !!it?.person);
+    dlgCmd.classList.toggle('on-prospect', !!it?.person?.prospect); // no touchpoint log for potential connections
+  }
+  function cmdRun(i, e = {}) {
+    const it = cmdItems[i];
+    if (!it) return;
+    dlgCmd.close();
+    if ((e.ctrlKey || e.metaKey) && it.mod) it.mod();
+    else if (e.altKey && it.alt) it.alt();
+    else it.run();
+  }
+  function openCmd() {
+    cmdInput.value = '';
+    cmdRender();
+    dlgCmd.showModal();
+    cmdInput.focus();
+  }
+  cmdInput.addEventListener('input', cmdRender);
+  cmdInput.addEventListener('keydown', e => {
+    const n = cmdItems.length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (n) { cmdActive = (cmdActive + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; cmdHighlight(); }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      cmdRun(cmdActive, e);
+    }
+  });
+  dlgCmd.addEventListener('click', e => { if (e.target === dlgCmd) dlgCmd.close(); }); // click outside the panel
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'k') return;
+    if (dlgCmd.open) { e.preventDefault(); dlgCmd.close(); return; }
+    if (document.querySelector('dialog[open]')) return; // not on top of a form you're filling in
+    e.preventDefault();
+    openCmd();
+  });
+
   // ---------- themed calendar for date fields ----------
   // The real <input type="date"> stays (typing a date still works, and it's what gets saved); this popup only fills
   // it in. Dates stay "YYYY-MM-DD" strings and all math uses local year/month/day. Never `new Date("YYYY-MM-DD")`,

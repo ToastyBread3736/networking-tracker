@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Network Tracker</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,7 +14,7 @@
   <header class="topbar">
     <h1>Network</h1>
     <div class="controls">
-      <input id="search" type="search" placeholder="Search name, job, tag, city…" autocomplete="off">
+      <input id="search" type="search" placeholder="Search name, job, tag, city…" autocomplete="off" title="Search (/). Ctrl+K opens the command menu.">
       <select id="filter" aria-label="Filter">
         <option value="all">All</option>
         <option value="overdue">Overdue</option>
@@ -411,6 +411,17 @@
       <button type="button" id="btn-import-replace" class="danger">Replace all</button>
       <button type="button" id="btn-import-merge" class="primary">Merge</button>
     </div>
+  </dialog>
+
+  <!-- Command menu (Ctrl+K / ⌘K): find a person or run an action -->
+  <dialog id="dlg-cmd" class="cmd" aria-label="Command menu">
+    <div class="cmd-search">
+      <i data-icon="search"></i>
+      <input id="cmd-input" placeholder="Find a person or an action…" autocomplete="off" spellcheck="false"
+        role="combobox" aria-expanded="true" aria-controls="cmd-list" aria-autocomplete="list">
+    </div>
+    <ul id="cmd-list" class="cmd-list" role="listbox" aria-label="Results"></ul>
+    <div class="cmd-foot" id="cmd-foot"></div>
   </dialog>
 
   <div id="toast" class="toast" hidden></div>
