@@ -27,6 +27,12 @@
     download: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm7 10 5 5 5-5', 'M12 15V3'],
     user: ['M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2', { circle: [12, 7, 4] }],
     'corner-down-left': ['M20 4v7a4 4 0 0 1-4 4H4', 'm9 10-5 5 5 5'],
+    key: ['M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z', { circle: [16.5, 7.5, 0.5] }],
+    eye: ['M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0', { circle: [12, 12, 3] }],
+    'eye-off': ['M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49', 'M14.084 14.158a3 3 0 0 1-4.242-4.242', 'M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143', 'm2 2 20 20'],
+    message: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
+    maximize: ['M15 3h6v6', 'M9 21H3v-6', 'm21 3-7 7', 'm3 21 7-7'],
+    minimize: ['m14 10 7-7', 'M20 10h-6V4', 'm3 21 7-7', 'M4 14h6v6'],
   };
 
   const NS = 'http://www.w3.org/2000/svg';
@@ -56,7 +62,7 @@
 
   // Static markup can ask for an icon with <i data-icon="name"></i>; it's swapped for the SVG on load.
   function hydrate(root = document) {
-    root.querySelectorAll('i[data-icon]').forEach(i => i.replaceWith(icon(i.dataset.icon, { size: Number(i.dataset.size) || 16 })));
+    root.querySelectorAll('i[data-icon]').forEach(i => i.replaceWith(icon(i.dataset.icon, { size: Number(i.dataset.size) || 16, cls: i.className })));
   }
 
   window.NT = window.NT || {};

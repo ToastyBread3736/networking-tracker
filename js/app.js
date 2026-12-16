@@ -640,6 +640,7 @@
   }
   function removeRow(cfg, row) {
     row.remove();
+    cfg.addBtn.dispatchEvent(new Event('input', { bubbles: true })); // lets the Settings form autosave the removal
     updateAddBtn(cfg);
     cfg.addBtn.focus();
   }
@@ -1438,21 +1439,348 @@
   });
 
   // ---------- settings ----------
+  // A sidebar of sections (Profile, Resume, Writing style, AI) and one content pane. Fields save themselves: 500 ms
+  // after the last change, and right away when you leave a field. The header shows Saving… / Saved, or an error with
+  // Retry; what you typed stays on screen either way (optimistic). The API key is the exception: it has its own Save
+  // button, so a half-typed key is never stored and used.
   const dlgSettings = $('#dlg-settings');
   const fs = $('#form-settings');
-  $('#btn-settings').addEventListener('click', () => {
+  const SECTION_KEY = 'nt.settings.section.v1'; // last section you opened (this browser only)
+  const SECTIONS = ['profile', 'resume', 'writing', 'ai'];
+  const SECTION_NAMES = { profile: 'Profile', resume: 'Resume', writing: 'Writing style', ai: 'AI' };
+  const narrow = window.matchMedia('(max-width: 640px)');
+  const navTabs = [...fs.querySelectorAll('.settings-nav [role=tab]')];
+  let section = (() => {
+    try { const s = localStorage.getItem(SECTION_KEY); return SECTIONS.includes(s) ? s : 'profile'; } catch { return 'profile'; }
+  })();
+
+  function showSection(name) {
+    section = name;
+    try { localStorage.setItem(SECTION_KEY, name); } catch {}
+    for (const t of navTabs) {
+      const on = t.dataset.section === name;
+      t.setAttribute('aria-selected', on);
+      t.tabIndex = on ? 0 : -1; // roving tab stop: Tab enters the list once, arrows move within it
+    }
+    fs.querySelectorAll('.settings-section').forEach(s => (s.hidden = s.dataset.section !== name));
+    $('.settings-title-section').textContent = SECTION_NAMES[name];
+    $('.settings-pane').scrollTop = 0;
+    autoGrowAll(); // textareas in a hidden section couldn't measure themselves
+  }
+
+  // Narrow screens: the section list comes first; picking one slides its content in with a back button. Entering a
+  // section adds a history entry, so the browser's back gesture (swipe-back, Android predictive back) returns to the
+  // list instead of leaving the page. Esc there also goes back to the list first.
+  let pushedSection = false;
+  const setView = view => { fs.dataset.view = view; };
+  function enterSection(name) {
+    showSection(name);
+    if (!narrow.matches) return;
+    setView('section');
+    if (!pushedSection) { history.pushState({ settingsSection: name }, ''); pushedSection = true; }
+    fs.querySelector('.settings-section:not([hidden]) input, .settings-section:not([hidden]) textarea, .settings-section:not([hidden]) button')?.focus({ preventScroll: true });
+  }
+  function backToList() {
+    if (pushedSection) history.back(); // popstate below does the rest
+    else setView('list');
+  }
+  window.addEventListener('popstate', () => {
+    if (!pushedSection) return;
+    pushedSection = false;
+    setView('list');
+    navTabs.find(t => t.dataset.section === section)?.focus();
+  });
+  $('.settings-back').addEventListener('click', backToList);
+  dlgSettings.addEventListener('cancel', e => {
+    if (narrow.matches && fs.dataset.view === 'section') { e.preventDefault(); backToList(); }
+  });
+  narrow.addEventListener('change', () => setView(narrow.matches ? 'list' : 'section'));
+
+  navTabs.forEach(t => t.addEventListener('click', () => enterSection(t.dataset.section)));
+  // Arrow keys move through the sections (and open them on wide screens, where the content is beside the list).
+  fs.querySelector('.settings-nav').addEventListener('keydown', e => {
+    const i = navTabs.indexOf(document.activeElement);
+    const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: navTabs.length - 1 }[e.key];
+    if (i < 0 || to === undefined) return;
+    e.preventDefault();
+    const t = navTabs[(to + navTabs.length) % navTabs.length];
+    if (!narrow.matches) showSection(t.dataset.section);
+    t.focus();
+  });
+
+  // ----- autosave -----
+  const statusEl = $('#settings-status');
+  let saveTimer = 0, statusTimer = 0, dirty = false;
+  function setStatus(kind) {
+    clearTimeout(statusTimer);
+    statusEl.className = 'settings-status ' + kind;
+    if (kind === 'saving') statusEl.replaceChildren('Saving…');
+    else if (kind === 'saved') {
+      statusEl.replaceChildren(ico('check', { size: 14 }), 'Saved');
+      statusTimer = setTimeout(() => statusEl.classList.add('fade'), 1800);
+    } else if (kind === 'error') {
+      statusEl.replaceChildren(h('span', {}, "Couldn't save"), h('button', { type: 'button', class: 'ghost', onclick: () => { dirty = true; saveNow(); } }, 'Retry'));
+    } else statusEl.replaceChildren();
+  }
+  function collectSettings() {
+    const prev = S.getSettings();
+    const v = name => (fs.elements[name]?.value || '').trim();
+    const resume = fs.elements.resume.value.trim();
+    return {
+      ...prev, // keeps the saved API key and anything this form doesn't show
+      name: v('name'), location: v('location'), interests: v('interests'), goal: v('goal'), bio: v('bio'),
+      // Student details are kept when unchecked (so re-checking restores them) but only used while checked.
+      student: fs.elements.student.checked, university: v('university'), major: v('major'),
+      jobs: readRepeat(REPEAT.myJobs).slice(0, 3),
+      orgs: readRepeat(REPEAT.myOrgs).filter(o => o.name).slice(0, 3),
+      role: '', // replaced by the work rows
+      examples: readExamples(),
+      resume,
+      resumeUpdatedAt: resume !== (prev.resume || '').trim() ? new Date().toISOString() : prev.resumeUpdatedAt,
+      model: fs.elements.model.value,
+    };
+  }
+  function saveNow() {
+    clearTimeout(saveTimer);
+    if (!dirty) return;
+    const prev = S.getSettings();
+    try {
+      S.saveSettings(collectSettings());
+    } catch {
+      setStatus('error'); // the form keeps what you typed; Retry saves it again
+      return;
+    }
+    dirty = false;
+    setStatus('saved');
+    afterSettingsChange(prev);
+  }
+  function scheduleSave() {
+    dirty = true;
+    setStatus('saving');
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, 500);
+  }
+  // Keep the rest of the app in step with what was just saved.
+  function afterSettingsChange(prev) {
+    const now = S.getSettings();
+    if (dlgIdeas.open) { updateExamplesSource(); updateCopyPrompts(); }
+    if (now.goal !== prev.goal) { rankMsg = null; render(); }
+    updateResumeStatus();
+  }
+  const skipAutosave = t => !!t.closest?.('[data-noautosave]') || t.name === 'exTone';
+  fs.addEventListener('input', e => { if (!skipAutosave(e.target)) scheduleSave(); });
+  fs.addEventListener('change', e => { if (!skipAutosave(e.target)) scheduleSave(); });
+  fs.addEventListener('focusout', () => { if (dirty) saveNow(); });
+  fs.addEventListener('submit', e => { e.preventDefault(); saveNow(); }); // Enter in a field saves; it doesn't close
+  dlgSettings.addEventListener('close', () => {
+    if (dirty) saveNow();
+    if (pushedSection) { pushedSection = false; history.back(); }
+  });
+
+  // ----- auto-growing textareas (CSS field-sizing where supported, measured otherwise) -----
+  const canFieldSize = CSS.supports('field-sizing', 'content');
+  function autoGrow(ta) {
+    if (canFieldSize || !ta.offsetParent) return;
+    ta.style.height = 'auto';
+    ta.style.height = ta.scrollHeight + 2 + 'px';
+  }
+  const autoGrowAll = () => fs.querySelectorAll('textarea.autogrow').forEach(autoGrow);
+  fs.addEventListener('input', e => { if (e.target.matches?.('textarea.autogrow')) autoGrow(e.target); });
+
+  // ----- interests as tag chips -----
+  // Type and press Enter or a comma to add; × or Backspace removes. Pasted lists are split on commas, semicolons and
+  // new lines, trimmed, and de-duplicated (ignoring case). Stored as the same comma-separated text as before.
+  function chipInput(hidden, box) {
+    const entry = box.querySelector('input');
+    let items = [];
+    const split = text => String(text || '').split(/[,;\n]/).map(t => t.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const has = t => items.some(x => x.toLowerCase() === t.toLowerCase());
+    function commit() {
+      hidden.value = items.join(', ');
+      hidden.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    function draw() {
+      box.querySelectorAll('.chip').forEach(c => c.remove());
+      items.forEach((t, i) => entry.before(h('span', { class: 'chip' }, h('span', {}, t),
+        h('button', { type: 'button', class: 'chip-x', 'aria-label': `Remove ${t}`, onclick: () => remove(i) }, ico('x', { size: 12 })))));
+    }
+    function add(text) {
+      let changed = false;
+      for (const t of split(text)) if (!has(t)) { items.push(t); changed = true; }
+      entry.value = '';
+      if (changed) { draw(); commit(); }
+    }
+    function remove(i) { items.splice(i, 1); draw(); commit(); entry.focus(); }
+    entry.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ',' || e.key === ';') { e.preventDefault(); add(entry.value); }
+      else if (e.key === 'Backspace' && !entry.value && items.length) { e.preventDefault(); remove(items.length - 1); }
+    });
+    entry.addEventListener('input', () => { if (/[,;\n]/.test(entry.value)) add(entry.value); }); // pasted lists
+    entry.addEventListener('blur', () => { if (entry.value.trim()) add(entry.value); });
+    box.addEventListener('mousedown', e => { if (e.target === box) { e.preventDefault(); entry.focus(); } });
+    return {
+      set(text) { items = []; for (const t of split(text)) if (!has(t)) items.push(t); entry.value = ''; hidden.value = items.join(', '); draw(); },
+    };
+  }
+  const interests = chipInput(fs.elements.interests, $('#interests-chips'));
+
+  // ----- writing examples: one card per example, per tone -----
+  let exState = { friendly: [], professional: [], casual: [] };
+  const exTone = () => fs.querySelector('input[name=exTone]:checked').value;
+  const EX_PLACEHOLDER = {
+    friendly: 'Hey Jake! Great seeing you at the career fair…',
+    professional: 'Hi Dr. Patel, thank you again for taking the time…',
+    casual: 'you down for volleyball saturday?',
+  };
+  const readExamples = () => Object.fromEntries(S.TONES.map(t => [t, exState[t].map(x => x.trim()).filter(Boolean)]));
+  function updateExampleCounts() {
+    for (const t of S.TONES) {
+      const n = exState[t].filter(x => x.trim()).length;
+      fs.querySelector(`input[name=exTone][value=${t}] + span .count`).textContent = n ? String(n) : '';
+    }
+  }
+  function renderExamples({ focusLast = false } = {}) {
+    const tone = exTone(), list = exState[tone];
+    const cards = list.map((text, i) => {
+      const ta = h('textarea', { class: 'autogrow', rows: 3, placeholder: EX_PLACEHOLDER[tone], 'aria-label': `${TONE_LABEL[tone]} example ${i + 1}` });
+      ta.value = text;
+      ta.addEventListener('input', () => { list[i] = ta.value; updateExampleCounts(); }); // runs before the form's autosave
+      return h('div', { class: 'ex-card' },
+        h('div', { class: 'ex-card-head' },
+          h('span', { class: 'hint' }, `Example ${i + 1}`),
+          h('button', {
+            type: 'button', class: 'ghost icon-btn ex-x', title: 'Remove this example', 'aria-label': `Remove example ${i + 1}`,
+            onclick: () => { list.splice(i, 1); renderExamples(); scheduleSave(); },
+          }, ico('x', { size: 14 }))),
+        ta);
+    });
+    $('#ex-list').replaceChildren(...(cards.length ? cards
+      : [h('p', { class: 'hint ex-empty' }, `No ${TONE_LABEL[tone].toLowerCase()} examples yet. Drafts in this tone use a default style.`)]));
+    updateExampleCounts();
+    autoGrowAll();
+    if (focusLast) $('#ex-list .ex-card:last-child textarea')?.focus();
+  }
+  fs.querySelectorAll('input[name=exTone]').forEach(r => r.addEventListener('change', () => renderExamples()));
+  $('#btn-ex-add').addEventListener('click', () => { exState[exTone()].push(''); renderExamples({ focusLast: true }); });
+
+  // ----- student details -----
+  function updateMyStudentFields() { $('#my-student-fields').hidden = !fs.elements.student.checked; }
+  fs.elements.student.addEventListener('change', updateMyStudentFields);
+
+  // ----- AI: API key and model -----
+  const keyInput = $('#api-key'), keySave = $('#btn-key-save'), keyRemove = $('#btn-key-remove'), keyResult = $('#key-result');
+  function keyUI() {
+    const saved = S.getSettings().apiKey || '', typed = keyInput.value.trim();
+    const same = !!typed && typed === saved;
+    keySave.textContent = same ? 'Test key' : 'Save key';
+    keySave.classList.toggle('primary', !same);
+    keySave.disabled = !typed;
+    keyRemove.hidden = !saved;
+  }
+  function keyMessage(kind = '', text = '') {
+    keyResult.className = 'key-result ' + kind;
+    const mark = kind === 'ok' ? ico('check', { size: 14 }) : kind === 'bad' ? ico('x', { size: 14 }) : kind === 'busy' ? h('span', { class: 'spinner' }) : null;
+    keyResult.replaceChildren(...[mark, text].filter(Boolean));
+  }
+  let keyRun = 0;
+  async function testKey(key) {
+    const run = ++keyRun;
+    keyMessage('busy', 'Checking…');
+    try {
+      const r = await NT.ai.testKey(key, fs.elements.model.value);
+      if (run === keyRun) keyMessage(r.ok ? 'ok' : 'bad', r.ok ? 'Valid' : `Invalid: ${r.reason}`);
+    } catch (err) {
+      if (run === keyRun) keyMessage('bad', err.message || String(err));
+    }
+  }
+  keyInput.addEventListener('input', () => { keyRun++; keyUI(); keyMessage(); });
+  keyInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!keySave.disabled) keySave.click(); } });
+  $('#btn-key-show').addEventListener('click', e => {
+    const btn = e.currentTarget, show = keyInput.type === 'password';
+    keyInput.type = show ? 'text' : 'password';
+    btn.setAttribute('aria-pressed', show);
+    btn.setAttribute('aria-label', show ? 'Hide key' : 'Show key');
+    btn.replaceChildren(ico(show ? 'eye-off' : 'eye'));
+  });
+  // Save (and check) the key. Saving is explicit so a half-typed key is never stored: the AI features would start
+  // using it straight away, and the Copy prompt buttons hide as soon as any key is saved.
+  keySave.addEventListener('click', () => {
+    const key = keyInput.value.trim();
+    if (!key) return;
+    const prev = S.getSettings();
+    if (key !== prev.apiKey) {
+      try { S.saveSettings({ ...prev, apiKey: key }); }
+      catch { keyMessage('bad', "Couldn't save the key in this browser. Try again."); return; }
+      keyInput.value = key;
+      keyUI();
+      setStatus('saved');
+      afterSettingsChange(prev);
+    }
+    testKey(key);
+  });
+  keyRemove.addEventListener('click', () => {
+    const prev = S.getSettings();
+    try { S.saveSettings({ ...prev, apiKey: '' }); } catch { keyMessage('bad', "Couldn't remove the key. Try again."); return; }
+    keyRun++;
+    keyInput.value = '';
+    keyUI();
+    keyMessage();
+    afterSettingsChange(prev);
+    toast('API key removed', {
+      label: 'Undo',
+      fn: () => {
+        const cur = S.getSettings();
+        S.saveSettings({ ...cur, apiKey: prev.apiKey });
+        if (dlgSettings.open) { keyInput.value = prev.apiKey; keyUI(); }
+        afterSettingsChange(cur);
+      },
+    });
+  });
+
+  const MODEL_HINTS = {
+    'claude-opus-5-5': ['Best quality', '~2–3¢'],
+    'claude-sonnet-5-5': ['Balanced', '~1¢'],
+    'claude-haiku-5-5': ['Cheapest', '<0.1¢'],
+  };
+  function updateModelHint() {
+    const [what, cost] = MODEL_HINTS[fs.elements.model.value] || ['', ''];
+    $('#model-hint').replaceChildren(what, ' · ', h('span', { class: 'num' }, cost), ' per request');
+  }
+  fs.elements.model.addEventListener('change', () => { updateModelHint(); keyRun++; keyMessage(); }); // a test result was for the old model
+
+  // ----- open -----
+  function fillSettings() {
     const s = S.getSettings();
     // Older settings had one "Role / school" string; show it as the first work row until saved.
     const myJobs = Array.isArray(s.jobs) && s.jobs.length ? s.jobs : s.role ? [{ title: s.role, company: '' }] : [];
     fillRepeat(REPEAT.myJobs, myJobs.filter(j => j && typeof j === 'object'));
-    for (const k of ['name', 'location', 'interests', 'goal', 'bio', 'university', 'major', 'resume', 'exFriendly', 'exProfessional', 'exCasual', 'apiKey', 'model']) {
-      fs.elements[k].value = s[k] || '';
-    }
-    fs.elements.student.checked = !!s.student;
     fillRepeat(REPEAT.myOrgs, Array.isArray(s.orgs) ? s.orgs : []);
+    for (const k of ['name', 'location', 'goal', 'bio', 'university', 'major', 'resume', 'model']) fs.elements[k].value = s[k] || '';
+    fs.elements.student.checked = !!s.student;
     updateMyStudentFields();
+    interests.set(s.interests);
+    exState = { friendly: [...s.examples.friendly], professional: [...s.examples.professional], casual: [...s.examples.casual] };
+    renderExamples();
+    keyInput.value = s.apiKey || '';
+    keyInput.type = 'password';
+    $('#btn-key-show').setAttribute('aria-pressed', 'false');
+    $('#btn-key-show').setAttribute('aria-label', 'Show key');
+    $('#btn-key-show').replaceChildren(ico('eye'));
+    keyRun++;
+    keyUI();
+    keyMessage();
+    setResumeExpanded(false);
     updateResumeStatus();
+    updateModelHint();
+    dirty = false;
+    setStatus('');
+  }
+  $('#btn-settings').addEventListener('click', () => {
+    fillSettings();
+    setView(narrow.matches ? 'list' : 'section');
+    showSection(section);
     dlgSettings.showModal();
+    navTabs.find(t => t.dataset.section === section).focus();
   });
 
   // ---------- resume upload ----------
@@ -1506,18 +1834,44 @@
 
   const tidyResume = t => t.replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 
-  function updateResumeStatus(msg) {
-    const text = fs.elements.resume.value.trim();
-    const words = text ? text.split(/\s+/).length : 0;
-    let status = msg || (words ? `${words} words` : 'No resume added');
-    if (text.length > RESUME_MAX) status += ` · only the first ${RESUME_MAX.toLocaleString()} characters are sent to the AI`;
-    $('#resume-status').textContent = status;
+  // ----- resume: status line, expand, upload, clear -----
+  const resumeText = fs.elements.resume;
+  function sinceText(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    if (d.toDateString() === new Date().toDateString()) return 'today';
+    const sameYear = d.getFullYear() === new Date().getFullYear();
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
   }
-
+  function updateResumeStatus(msg) {
+    const text = resumeText.value.trim();
+    const words = text ? text.split(/\s+/).length : 0;
+    const s = S.getSettings();
+    const parts = msg ? [msg] : [words ? `${words.toLocaleString()} words` : 'No resume yet'];
+    // "updated" describes what's saved, so it only shows once the text on screen has been saved
+    if (!msg && words && s.resumeUpdatedAt && (s.resume || '').trim() === text) parts.push(`updated ${sinceText(s.resumeUpdatedAt)}`);
+    if (text.length > RESUME_MAX) parts.push(`only the first ${RESUME_MAX.toLocaleString()} characters are used`);
+    $('#resume-status').textContent = parts.join(' · ');
+  }
+  // Expand: the box grows to fit the whole resume (the pane scrolls instead of the box); Collapse goes back.
+  function setResumeExpanded(on) {
+    const btn = $('#btn-resume-expand');
+    resumeText.classList.toggle('expanded', on);
+    btn.setAttribute('aria-pressed', on);
+    btn.replaceChildren(ico(on ? 'minimize' : 'maximize', { size: 14 }), h('span', {}, on ? 'Collapse' : 'Expand'));
+    resumeText.style.height = '';
+    if (on && !canFieldSize) resumeText.style.height = Math.max(320, resumeText.scrollHeight + 2) + 'px';
+  }
+  $('#btn-resume-expand').addEventListener('click', () => setResumeExpanded(!resumeText.classList.contains('expanded')));
+  resumeText.addEventListener('input', () => {
+    updateResumeStatus();
+    if (resumeText.classList.contains('expanded') && !canFieldSize) { resumeText.style.height = 'auto'; resumeText.style.height = Math.max(320, resumeText.scrollHeight + 2) + 'px'; }
+  });
+  const setResume = text => { resumeText.value = text; resumeText.dispatchEvent(new Event('input', { bubbles: true })); };
   $('#btn-resume-upload').addEventListener('click', () => $('#resume-file').click());
-  $('#btn-resume-clear').addEventListener('click', () => { fs.elements.resume.value = ''; updateResumeStatus(); });
-  fs.elements.resume.addEventListener('input', () => updateResumeStatus());
+  $('#btn-resume-clear').addEventListener('click', () => setResume(''));
   $('#resume-file').addEventListener('change', async e => {
+    e.stopPropagation(); // picking a file isn't a settings change by itself
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
@@ -1529,30 +1883,11 @@
         updateResumeStatus("Couldn't find any text in that file. If it's a scanned image, paste the text instead.");
         return;
       }
-      fs.elements.resume.value = text;
-      updateResumeStatus(`Read ${file.name} · ${text.split(/\s+/).length} words. Check it, then Save.`);
+      setResume(text);
+      updateResumeStatus(`Read ${file.name} · ${text.split(/\s+/).length.toLocaleString()} words`);
     } catch (err) {
       updateResumeStatus(`Couldn't read that file: ${err.message || err}`);
     }
-  });
-  function updateMyStudentFields() { $('#my-student-fields').hidden = !fs.elements.student.checked; }
-  fs.elements.student.addEventListener('change', updateMyStudentFields);
-
-  fs.addEventListener('submit', e => {
-    e.preventDefault();
-    const raw = Object.fromEntries(new FormData(fs).entries());
-    for (const k in raw) raw[k] = raw[k].trim();
-    // Like a contact's: kept when unchecked (so re-checking restores them) but only used while checked.
-    raw.student = fs.elements.student.checked;
-    raw.orgs = readRepeat(REPEAT.myOrgs).filter(o => o.name).slice(0, 3);
-    raw.jobs = readRepeat(REPEAT.myJobs).slice(0, 3);
-    raw.role = ''; // replaced by the work rows above
-    S.saveSettings(raw);
-    if (dlgIdeas.open) { updateExamplesSource(); updateCopyPrompts(); }
-    dlgSettings.close();
-    rankMsg = null;
-    render(); // the goal may have changed
-    toast('Settings saved');
   });
 
   // ---------- export / import ----------

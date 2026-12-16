@@ -152,7 +152,7 @@ html.scroll-locked { overflow: hidden; }
 /* Scrolling inside a popup never chains to the page behind it. Only the popup's own scroller gets this: inner
    scrollers (textareas, the timeline) should hand off to the popup, and Chrome applies "contain" even to an inner
    box with nothing to scroll, which would freeze the popup while the pointer is over an empty textarea. */
-dialog, .cmd-list { overscroll-behavior: contain; }
+dialog, .cmd-list, .settings-pane { overscroll-behavior: contain; }
 dialog { overflow-y: auto; }
 dialog.cmd { overflow: hidden; }
 [hidden] { display: none !important; }
@@ -853,4 +853,141 @@ kbd {
   display: inline-block; min-width: 20px; padding: 0 var(--space-1); text-align: center;
   font-family: var(--font-sans); font-size: var(--text-xs); line-height: 18px; color: var(--text-2);
   background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--radius-xs);
+}
+
+/* =====================================================================================================
+   Settings: a sidebar of sections and one content pane (the pane scrolls; the window doesn't)
+   Spacing: 6px inside a field (label, input, hint), 20px between fields, 32px around the section.
+   ===================================================================================================== */
+dialog.settings {
+  width: min(880px, calc(100vw - 32px)); height: min(680px, calc(100vh - 48px));
+  padding: 0; overflow: hidden;
+}
+dialog.settings[open] { display: flex; }
+.settings-shell { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.settings-head {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5); border-bottom: 1px solid var(--divider);
+}
+.settings-head h2 { margin: 0; font-size: var(--text-lg); }
+.settings-title-section, .settings-back { display: none; }
+.settings-status {
+  display: inline-flex; align-items: center; gap: var(--space-1); min-height: 24px;
+  font-size: var(--text-xs); color: var(--text-2); transition: opacity var(--dur-slow) var(--ease-in-out);
+}
+.settings-status.fade { opacity: 0; }
+.settings-status.saved .icon { color: var(--green); }
+.settings-status.error { color: var(--red); }
+.settings-status.error button { padding: 0 var(--space-2); line-height: 22px; color: var(--accent-text); }
+
+.settings-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 200px minmax(0, 1fr); }
+.settings-nav {
+  --pad: var(--space-2);
+  display: flex; flex-direction: column; gap: var(--space-0-5); padding: var(--pad);
+  background: var(--surface-sunken); border-right: 1px solid var(--divider); overflow-y: auto;
+}
+.settings-nav [role=tab] {
+  justify-content: flex-start; gap: var(--space-2); width: 100%; padding: var(--space-1-5) var(--space-2);
+  border: 0; background: transparent; color: var(--text-2); font-weight: var(--weight-medium);
+  border-radius: calc(var(--radius-lg) - var(--pad)); transition: none; /* switched often: instant */
+}
+.settings-nav [role=tab]:hover { background: var(--hover); color: var(--text); }
+.settings-nav [role=tab][aria-selected="true"] { background: var(--pressed); color: var(--text); }
+.settings-nav [role=tab]:active { transform: none; }
+.settings-nav .nav-chev { display: none; margin-left: auto; color: var(--text-3); }
+
+.settings-pane { min-width: 0; overflow-y: auto; padding: var(--space-6) var(--space-8) var(--space-8); }
+.settings-section { display: flex; flex-direction: column; gap: var(--space-5); max-width: 580px; }
+.section-title { margin: 0; font-size: var(--text-xl); color: var(--text); outline: none; }
+.section-title + .hint { margin-top: calc(-1 * var(--space-3)); }
+.field { display: flex; flex-direction: column; gap: var(--space-1-5); }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+.hint { margin: 0; font-size: var(--text-xs); line-height: var(--leading); color: var(--text-2); font-weight: 400; }
+.label-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.label-row .ghost { padding: 0 var(--space-2); line-height: 24px; font-size: var(--text-xs); }
+.settings .student-fields { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-2); }
+.settings .add-row { margin-top: var(--space-0-5); }
+
+/* work / org rows: each box grows to fit its text and the pair wraps onto two lines when it doesn't fit */
+.settings .repeat-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.settings .repeat-row input { flex: 1 1 auto; min-width: min(200px, 100%); max-width: 100%; field-sizing: content; }
+.settings .repeat-row .row-x { position: static; flex: none; width: var(--control-h); height: var(--control-h); }
+.settings .repeat-row:has(.row-x) input:last-of-type { padding-right: var(--space-3); }
+
+/* interests as chips (inner radius = outer radius − padding) */
+.chips {
+  --pad: var(--space-1);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1);
+  min-height: var(--control-h); padding: calc(var(--pad) - 1px) var(--pad);
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); cursor: text;
+  transition: border-color var(--dur-fast) var(--ease-in-out);
+}
+.chips:hover { border-color: var(--border-hover); }
+.chips:focus-within { border-color: var(--accent); box-shadow: var(--ring); }
+.chip {
+  display: inline-flex; align-items: center; gap: var(--space-0-5); padding: 0 var(--space-0-5) 0 var(--space-2);
+  background: var(--surface-sunken); border-radius: max(2px, calc(var(--radius-sm) - var(--pad))); font-size: var(--text-sm); line-height: 22px;
+}
+.chip-x { width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--text-2); border-radius: 2px; }
+.chip-x:hover { background: var(--pressed); color: var(--text); }
+.chips input, .chips input:hover, .chips input:focus { flex: 1 1 140px; min-width: 120px; border: 0; box-shadow: none; padding: 0 var(--space-1); background: transparent; }
+
+/* textareas that grow with their text */
+textarea.autogrow { field-sizing: content; min-height: calc(2lh + var(--space-3)); resize: none; overflow: hidden; }
+#resume-text { height: 340px; font-size: var(--text-sm); }
+#resume-text.expanded { field-sizing: content; height: auto; min-height: 340px; resize: none; overflow: hidden; }
+
+/* writing examples */
+.segmented .count { display: inline; padding: 0; line-height: inherit; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.segmented .count:not(:empty) { margin-left: var(--space-1-5); }
+.ex-list { display: flex; flex-direction: column; gap: var(--space-4); }
+.ex-card { display: flex; flex-direction: column; gap: var(--space-1); }
+.ex-card-head { display: flex; align-items: center; justify-content: space-between; }
+.ex-card .ex-x { width: 24px; height: 24px; }
+.ex-card .ex-x:hover { color: var(--red); }
+.ex-empty { padding: var(--space-2) 0; }
+
+/* API key */
+.key-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.key-input { position: relative; flex: 1 1 260px; }
+.key-input input { padding-right: 38px; font-family: var(--font-mono); font-size: var(--text-sm); }
+.key-eye {
+  position: absolute; top: 1px; right: 1px; bottom: 1px; width: 34px; padding: 0;
+  border: 0; background: transparent; color: var(--text-2);
+  border-radius: 0 calc(var(--radius-sm) - 1px) calc(var(--radius-sm) - 1px) 0;
+}
+.key-eye:hover { background: var(--hover); color: var(--text); }
+.key-result { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 20px; font-size: var(--text-sm); }
+.key-result:empty { display: none; }
+.key-result.ok { color: var(--green); }
+.key-result.bad { color: var(--red); }
+.key-result.busy { color: var(--text-2); }
+.key-result .spinner { margin-right: 0; }
+.model-hint .num { font-variant-numeric: tabular-nums; }
+
+/* Narrow screens: a full-screen sheet; the section list first, and a section slides in over it with a back button. */
+@media (max-width: 640px) {
+  /* pinned to the viewport edges (100vw would include the reserved scrollbar gutter and overflow) */
+  dialog.settings { inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; border-radius: 0; }
+  .settings-head { padding-top: max(var(--space-3), env(safe-area-inset-top)); padding-left: max(var(--space-4), env(safe-area-inset-left)); }
+  .settings-body { grid-template-columns: 100% 100%; overflow: hidden; }
+  .settings-nav, .settings-pane {
+    grid-row: 1; transition: translate var(--dur-slow) var(--ease-in-out), visibility 0s linear 0s;
+  }
+  .settings-nav { grid-column: 1; background: var(--surface); border-right: 0; padding: var(--space-2); }
+  .settings-pane { grid-column: 2; padding: var(--space-5) var(--space-4) calc(var(--space-8) + env(safe-area-inset-bottom)); }
+  .settings-nav [role=tab] { padding: var(--space-3); font-size: var(--text-base); }
+  .settings-nav [role=tab][aria-selected="true"] { background: transparent; }
+  .settings-nav [role=tab][aria-selected="true"]:hover { background: var(--hover); }
+  .settings-nav .nav-chev { display: block; }
+  [data-view="section"] .settings-nav, [data-view="section"] .settings-pane { translate: -100% 0; }
+  [data-view="section"] .settings-nav, [data-view="list"] .settings-pane {
+    visibility: hidden; transition: translate var(--dur-slow) var(--ease-in-out), visibility 0s linear var(--dur-slow);
+  }
+  [data-view="section"] .settings-back { display: inline-flex; }
+  [data-view="section"] .settings-title-main { display: none; }
+  [data-view="section"] .settings-title-section { display: inline; }
+  .section-title { display: none; } /* the header already names the section */
+  .section-title + .hint { margin-top: 0; }
+  .field-row { grid-template-columns: 1fr; }
 }

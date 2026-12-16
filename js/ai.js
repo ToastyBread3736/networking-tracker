@@ -98,6 +98,25 @@
     return resp;
   }
 
+  // Checks a key without spending tokens: looking up the chosen model is free and needs a valid key that can use it.
+  // Resolves { ok: true } or { ok: false, reason }; only a failure to reach the API throws.
+  async function testKey(apiKey, model) {
+    const mod = await loadSDK();
+    const Anthropic = mod.default || mod.Anthropic;
+    const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 0 });
+    try {
+      await client.models.retrieve(model || 'claude-opus-5-5');
+      return { ok: true };
+    } catch (err) {
+      if (err instanceof Anthropic.AuthenticationError) return { ok: false, reason: 'This key was rejected.' };
+      if (err instanceof Anthropic.PermissionDeniedError) return { ok: false, reason: "This key can't use the selected model." };
+      if (err instanceof Anthropic.NotFoundError) return { ok: false, reason: "The selected model isn't available to this key." };
+      if (err instanceof Anthropic.RateLimitError) return { ok: false, reason: 'Rate limited. Try again in a moment.' };
+      if (err instanceof Anthropic.APIConnectionError) throw new AIError('Could not reach api.anthropic.com. Check your connection.');
+      return { ok: false, reason: err.message || String(err) };
+    }
+  }
+
   const textOf = resp => resp.content.filter(b => b.type === 'text').map(b => b.text).join('');
 
   async function structured(system, user, schema) {
@@ -330,5 +349,5 @@
   }
 
   window.NT = window.NT || {};
-  NT.ai = { suggestIdeas, draftMessage, findOptions, rankByGoal, readBusinessCard, AIError };
+  NT.ai = { suggestIdeas, draftMessage, findOptions, rankByGoal, readBusinessCard, testKey, AIError };
 })();

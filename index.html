@@ -320,79 +320,123 @@
     </form>
   </dialog>
 
-  <!-- Settings -->
-  <dialog id="dlg-settings">
-    <form id="form-settings" method="dialog">
-      <h2>Settings</h2>
-      <h3>About you</h3>
-      <div class="grid">
-        <label>Your name<input name="name"></label>
-        <label>Your location<input name="location" placeholder="Knoxville, TN"></label>
-        <div class="full repeat-group">
-          <div class="group-label">Your work</div>
-          <div id="my-jobs-rows" class="repeat"></div>
-        </div>
-        <label class="check full"><input type="checkbox" name="student"> I'm a student</label>
-        <div id="my-student-fields" class="full grid student-box" hidden>
-          <label>University<input name="university" placeholder="University of Tennessee, Knoxville"></label>
-          <label>Major<input name="major" placeholder="Nuclear Engineering"></label>
-          <div class="full repeat-group">
-            <div class="group-label">Your student organizations</div>
-            <div id="my-orgs-rows" class="repeat"></div>
-          </div>
-        </div>
-        <label class="full">Your interests<input name="interests" placeholder="volleyball, ML, startups"></label>
-        <label class="full">Current goal
-          <input name="goal" maxlength="200" placeholder="Summer 2027 internship in nuclear detection">
-        </label>
-        <label class="full">Anything the AI should know
-          <textarea name="bio" rows="2" placeholder="Graduating May 2028, prefer meeting in person, trying to get more involved in research…"></textarea>
-        </label>
-      </div>
-      <h3>Resume</h3>
-      <p class="muted small">Used for professional and peer contacts only. A draft mentions at most one relevant item.</p>
-      <div class="resume-row">
-        <button type="button" id="btn-resume-upload">Upload resume…</button>
-        <input type="file" id="resume-file" accept=".pdf,.txt,.md,application/pdf,text/plain" hidden>
-        <button type="button" id="btn-resume-clear">Clear</button>
-        <span id="resume-status" class="muted small"></span>
-      </div>
-      <div class="grid">
-        <label class="full">Resume text
-          <textarea name="resume" rows="6" placeholder="Paste your resume here, or upload it above."></textarea>
-        </label>
-      </div>
-      <h3>Writing examples</h3>
-      <p class="muted small">Messages you've actually sent. Drafts copy their voice and length, not their content. Separate examples with a <code>---</code> line.</p>
-      <div class="grid">
-        <label class="full">Friendly
-          <textarea name="exFriendly" rows="4" placeholder="Hey Jake! Great seeing you at the career fair…"></textarea>
-        </label>
-        <label class="full">Professional
-          <textarea name="exProfessional" rows="4" placeholder="Hi Dr. Patel, thank you again for taking the time…"></textarea>
-        </label>
-        <label class="full">Casual
-          <textarea name="exCasual" rows="4" placeholder="you down for volleyball saturday?"></textarea>
-        </label>
-      </div>
-      <h3>AI</h3>
-      <div class="grid">
-        <label class="full">Claude API key
-          <input name="apiKey" type="password" autocomplete="off" placeholder="sk-ant-…">
-        </label>
-        <label class="full">Model
-          <select name="model">
-            <option value="claude-opus-5-5">Claude Opus 5.5 — best quality (~2–3¢ per request)</option>
-            <option value="claude-sonnet-5-5">Claude Sonnet 5.5 — balanced (~1¢)</option>
-            <option value="claude-haiku-5-5">Claude Haiku 5.5 — cheapest (&lt;0.1¢)</option>
-          </select>
-        </label>
-      </div>
-      <p class="muted small">Stored only in this browser, sent only to api.anthropic.com, never exported. Get a key at console.anthropic.com, or skip it and use Copy prompt with claude.ai.</p>
-      <div class="dlg-actions">
+  <!-- Settings: a sidebar of sections and one content pane. Fields save as you go; the API key has its own button. -->
+  <dialog id="dlg-settings" class="settings" aria-labelledby="settings-title">
+    <form id="form-settings" class="settings-shell" autocomplete="off" novalidate data-view="section">
+      <header class="settings-head">
+        <button type="button" class="ghost icon-btn settings-back" aria-label="All settings"><i data-icon="chevron-left"></i></button>
+        <h2 id="settings-title"><span class="settings-title-main">Settings</span><span class="settings-title-section"></span></h2>
         <span class="spacer"></span>
-        <button type="button" data-close>Cancel</button>
-        <button type="submit" class="primary">Save</button>
+        <span id="settings-status" class="settings-status" role="status" aria-live="polite"></span>
+        <button type="button" class="ghost icon-btn" data-close aria-label="Close settings"><i data-icon="x"></i></button>
+      </header>
+      <div class="settings-body">
+        <nav class="settings-nav" role="tablist" aria-orientation="vertical" aria-label="Settings sections">
+          <button type="button" role="tab" id="tab-profile" data-section="profile" aria-controls="sec-profile"><i data-icon="user"></i><span>Profile</span><i data-icon="chevron-right" class="nav-chev"></i></button>
+          <button type="button" role="tab" id="tab-resume" data-section="resume" aria-controls="sec-resume"><i data-icon="file-text"></i><span>Resume</span><i data-icon="chevron-right" class="nav-chev"></i></button>
+          <button type="button" role="tab" id="tab-writing" data-section="writing" aria-controls="sec-writing"><i data-icon="message"></i><span>Writing style</span><i data-icon="chevron-right" class="nav-chev"></i></button>
+          <button type="button" role="tab" id="tab-ai" data-section="ai" aria-controls="sec-ai"><i data-icon="key"></i><span>AI</span><i data-icon="chevron-right" class="nav-chev"></i></button>
+        </nav>
+        <div class="settings-pane">
+
+          <section id="sec-profile" class="settings-section" role="tabpanel" aria-labelledby="tab-profile" data-section="profile">
+            <h3 class="section-title" tabindex="-1">Profile</h3>
+            <div class="field-row">
+              <label>Your name<input name="name" autocomplete="name"></label>
+              <label>Your location<input name="location" placeholder="Knoxville, TN"></label>
+            </div>
+            <div class="field repeat-group">
+              <div class="group-label">Your work</div>
+              <div id="my-jobs-rows" class="repeat"></div>
+            </div>
+            <div class="field">
+              <label class="check"><input type="checkbox" name="student"> I'm a student</label>
+              <div id="my-student-fields" class="student-fields" hidden>
+                <div class="field-row">
+                  <label>University<input name="university" placeholder="University of Tennessee, Knoxville"></label>
+                  <label>Major<input name="major" placeholder="Nuclear Engineering"></label>
+                </div>
+                <div class="field repeat-group">
+                  <div class="group-label">Your student organizations</div>
+                  <div id="my-orgs-rows" class="repeat"></div>
+                </div>
+              </div>
+            </div>
+            <div class="field">
+              <label for="interests-entry">Your interests</label>
+              <input type="hidden" name="interests">
+              <div class="chips" id="interests-chips">
+                <input id="interests-entry" data-noautosave placeholder="volleyball, ML, startups" aria-describedby="interests-hint">
+              </div>
+              <small id="interests-hint" class="hint">Press Enter or type a comma after each one.</small>
+            </div>
+            <div class="field">
+              <label>Current goal<input name="goal" maxlength="200" placeholder="Summer 2027 internship in nuclear detection" aria-describedby="goal-hint"></label>
+              <small id="goal-hint" class="hint">Used when you sort by Goal relevance.</small>
+            </div>
+            <div class="field">
+              <label>Anything the AI should know<textarea name="bio" rows="2" class="autogrow" placeholder="Graduating May 2028, prefer meeting in person, trying to get more involved in research…"></textarea></label>
+            </div>
+          </section>
+
+          <section id="sec-resume" class="settings-section" role="tabpanel" aria-labelledby="tab-resume" data-section="resume" hidden>
+            <h3 class="section-title" tabindex="-1">Resume</h3>
+            <p class="hint">Used for professional and peer contacts only. A draft mentions at most one item from it.</p>
+            <div class="resume-row">
+              <button type="button" id="btn-resume-upload"><i data-icon="upload"></i><span>Upload PDF or text…</span></button>
+              <input type="file" id="resume-file" accept=".pdf,.txt,.md,application/pdf,text/plain" hidden>
+              <button type="button" id="btn-resume-clear" class="ghost">Clear</button>
+              <span id="resume-status" class="hint"></span>
+            </div>
+            <div class="field">
+              <div class="label-row">
+                <label for="resume-text">Resume text</label>
+                <button type="button" id="btn-resume-expand" class="ghost" aria-pressed="false" aria-controls="resume-text"><i data-icon="maximize" data-size="14"></i><span>Expand</span></button>
+              </div>
+              <textarea id="resume-text" name="resume" placeholder="Paste your resume here, or upload it above."></textarea>
+            </div>
+          </section>
+
+          <section id="sec-writing" class="settings-section" role="tabpanel" aria-labelledby="tab-writing" data-section="writing" hidden>
+            <h3 class="section-title" tabindex="-1">Writing style</h3>
+            <p class="hint">Messages you've actually sent. Drafts copy their voice and length, not their content.</p>
+            <div class="segmented" id="tone-tabs" role="radiogroup" aria-label="Tone">
+              <label><input type="radio" name="exTone" value="friendly" checked><span>Friendly<span class="count"></span></span></label>
+              <label><input type="radio" name="exTone" value="professional"><span>Professional<span class="count"></span></span></label>
+              <label><input type="radio" name="exTone" value="casual"><span>Casual<span class="count"></span></span></label>
+            </div>
+            <div id="ex-list" class="ex-list"></div>
+            <button type="button" id="btn-ex-add" class="add-row"><i data-icon="plus" data-size="14"></i><span>Add example</span></button>
+          </section>
+
+          <section id="sec-ai" class="settings-section" role="tabpanel" aria-labelledby="tab-ai" data-section="ai" hidden>
+            <h3 class="section-title" tabindex="-1">AI</h3>
+            <div class="field">
+              <label for="api-key">Claude API key</label>
+              <div class="key-row">
+                <span class="key-input">
+                  <input id="api-key" type="password" data-noautosave placeholder="sk-ant-…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="key-hint key-result">
+                  <button type="button" id="btn-key-show" class="key-eye" aria-label="Show key" aria-pressed="false"><i data-icon="eye"></i></button>
+                </span>
+                <button type="button" id="btn-key-save" class="primary">Save key</button>
+                <button type="button" id="btn-key-remove" class="ghost" hidden>Remove</button>
+              </div>
+              <div id="key-result" class="key-result" role="status" aria-live="polite"></div>
+              <small id="key-hint" class="hint">Stored only in this browser and sent only to api.anthropic.com. Never exported. Get one at console.anthropic.com, or skip it and use Copy prompt with claude.ai.</small>
+            </div>
+            <div class="field">
+              <label>Model
+                <select name="model" aria-describedby="model-hint">
+                  <option value="claude-opus-5-5">Claude Opus 5.5</option>
+                  <option value="claude-sonnet-5-5">Claude Sonnet 5.5</option>
+                  <option value="claude-haiku-5-5">Claude Haiku 5.5</option>
+                </select>
+              </label>
+              <small id="model-hint" class="hint model-hint"></small>
+            </div>
+          </section>
+
+        </div>
       </div>
     </form>
   </dialog>

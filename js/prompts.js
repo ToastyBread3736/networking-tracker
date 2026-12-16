@@ -158,14 +158,13 @@ Always:
     return `${idea.title} (${idea.channel.replace('_', ' ')}): ${idea.description}`;
   }
 
-  const TONE_KEYS = { friendly: 'exFriendly', professional: 'exProfessional', casual: 'exCasual' };
   const MAX_EXAMPLES_CHARS = 8000;
 
   // Examples pasted for this one draft win; otherwise use the tone's defaults from Settings.
   function resolveExamples(me, tone, override) {
     const custom = (override || '').trim();
     if (custom) return { text: custom.slice(0, MAX_EXAMPLES_CHARS), source: 'custom' };
-    const def = (me[TONE_KEYS[tone]] || '').trim();
+    const def = NT.store.examplesText(me, tone).trim();
     if (def) return { text: def.slice(0, MAX_EXAMPLES_CHARS), source: 'default' };
     return { text: '', source: 'none' };
   }

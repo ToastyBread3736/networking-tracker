@@ -9,10 +9,31 @@
     name: '', location: '', role: '', interests: '', goal: '', bio: '',
     jobs: [], // [{ title, company }], like a contact's Work rows (older settings used a single `role` string)
     student: false, university: '', major: '', orgs: [], // same student fields as a contact
-    exFriendly: '', exProfessional: '', exCasual: '', // default writing examples per tone
+    examples: { friendly: [], professional: [], casual: [] }, // default writing examples per tone, one string each
     resume: '', // plain text, extracted from an uploaded PDF/TXT or pasted
+    resumeUpdatedAt: '', // ISO time the resume text last changed
     apiKey: '', model: 'claude-opus-5-5',
   };
+  const TONES = ['friendly', 'professional', 'casual'];
+  // Before per-example cards, each tone's examples were one string, with examples separated by "---" lines.
+  const LEGACY_EXAMPLE_KEYS = { friendly: 'exFriendly', professional: 'exProfessional', casual: 'exCasual' };
+  const splitExamples = text => (text || '').split(/^\s*---+\s*$/m).map(s => s.trim()).filter(Boolean);
+
+  // Settings as stored, upgraded: older "---" example strings (from this browser or an imported backup) are split
+  // into separate examples, so nothing is lost; a tone that already has examples keeps them.
+  function normalizeSettings(raw) {
+    const s = { ...DEFAULT_SETTINGS, ...(raw && typeof raw === 'object' ? raw : {}) };
+    const ex = s.examples && typeof s.examples === 'object' ? s.examples : {};
+    s.examples = {};
+    for (const tone of TONES) {
+      const list = Array.isArray(ex[tone]) ? ex[tone].filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()) : [];
+      s.examples[tone] = list.length ? list : splitExamples(s[LEGACY_EXAMPLE_KEYS[tone]]);
+      delete s[LEGACY_EXAMPLE_KEYS[tone]];
+    }
+    return s;
+  }
+  // A tone's examples as one text block for the prompts (same "---" separation the prompts have always used).
+  const examplesText = (s, tone) => (normalizeSettings(s).examples[tone] || []).join('\n\n---\n\n');
 
   const LEVELS = {
     0: "Potential connection — just met or haven't met yet",
@@ -171,11 +192,12 @@
     localStorage.setItem(PEOPLE_KEY, JSON.stringify(people));
   }
   function getSettings() {
-    try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }; }
-    catch { return { ...DEFAULT_SETTINGS }; }
+    try { return normalizeSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); }
+    catch { return normalizeSettings({}); }
   }
+  // Throws if the browser refuses to store it (e.g. storage full), so callers can show an error and offer a retry.
   function saveSettings(s) {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, ...s }));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(normalizeSettings(s)));
   }
 
   // ---------- goal ranking cache ----------
@@ -222,7 +244,7 @@
   window.NT = window.NT || {};
   NT.store = {
     LEVELS, uid, jobLabel, orgLabel, studyLabel, studentOrgs, todayISO, dueInfo, sinceLabel, normalize,
-    loadPeople, savePeople, getSettings, saveSettings, exportJSON, parseImport,
+    loadPeople, savePeople, getSettings, saveSettings, normalizeSettings, examplesText, TONES, exportJSON, parseImport,
     loadGoalRank, saveGoalRank, hash,
   };
 })();
