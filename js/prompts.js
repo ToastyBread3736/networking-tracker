@@ -40,7 +40,8 @@ Always:
 - MY RESUME, when given, is the user's background. For PEER and PROFESSIONAL contacts, look for real overlap between it and the contact's work, field, or the user's goal (e.g. the user did detector research and the contact is a nuclear engineering professor) and use that overlap to make an idea more specific. Don't build every idea around the resume, and ignore it for FRIENDS.`;
 
   const DRAFT_RULES = `Message-writing rules:
-- If WRITING EXAMPLES are given, they come first. Copy the user's voice and length exactly, even when it breaks the defaults below. Only two rules still apply: never invent facts, and never add skill or experience reassurances.
+- If WRITING EXAMPLES are given, they come first. Copy the user's voice and length exactly, even when it breaks the defaults below. Only three rules still apply: never invent facts, never add skill or experience reassurances, and open with the time-of-day greeting.
+- Open with the GREETING given in the request ("Good morning", "Good afternoon" or "Good evening"), written in the message's style: "Good afternoon Dr. Lee," for an email, "good morning!" in a casual text. In an email it's the first line after the subject. Never use a different time of day, and don't add a second greeting like "Hi".
 - Don't use "yo" (or "yoo", "yo!", etc.) unless the user's writing examples use it.
 - Write as the user, in the first person, sounding like a real person. No clichés ("I hope this email finds you well", "I wanted to reach out").
 - Default length (when there are no examples): for MAINTAIN, 2–4 sentences. For BUILD with a PROFESSIONAL contact, under 120 words with one clear ask that is easy to say no to. To a FRIEND or PEER, one short line is usually enough.
@@ -188,7 +189,7 @@ Always:
     const avg = Math.round(counts.reduce((a, b) => a + b, 0) / counts.length);
     const body = parts.map(s => `<example>\n${s}\n</example>`).join('\n');
     return `\n\nWRITING EXAMPLES (messages the user actually wrote). This is the most important part of the request.
-Write the way these are written: the same length, word choice, slang, capitalization, punctuation (or lack of it), greetings or none, sign-offs or none, and emoji use. If the examples skip names, greetings, details, or reassurance, so do you. Do NOT copy their content; they are about other people and plans.
+Write the way these are written: the same length, word choice, slang, capitalization, punctuation (or lack of it), sign-offs or none, and emoji use. If the examples skip names, details, or reassurance, so do you. Still open with the GREETING from the request, in their style. Do NOT copy their content; they are about other people and plans.
 These examples average ${avg} words (longest: ${Math.max(...counts)}).
 ${body}`;
   }
@@ -198,8 +199,15 @@ ${body}`;
     const ending = limit
       ? `Write the message the user would send for this idea, exactly in the style of the examples. Keep it to ${limit} words or fewer. Leave out anything the user wouldn't bother to type.`
       : 'Write the message the user would send for this idea.';
-    return `${personContext(p, me, mode, '')}\n\nCHOSEN IDEA: ${ideaText(idea)}\nTONE: ${tone}${examplesBlock(examples)}\n\n${ending}`;
+    return `${personContext(p, me, mode, '')}\n\nCHOSEN IDEA: ${ideaText(idea)}\nTONE: ${tone}\nGREETING: ${timeGreeting()} (it's ${clockTime()} for the user now)${examplesBlock(examples)}\n\n${ending}`;
   }
+
+  // From the computer's clock: morning 5:00–11:59, afternoon 12:00–4:59, evening 5:00 pm–4:59 am.
+  function timeGreeting(d = new Date()) {
+    const h = d.getHours();
+    return h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : 'Good evening';
+  }
+  const clockTime = (d = new Date()) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
   function draftCopyPrompt(p, me, mode, idea, tone, examples) {
     return `${PLAYBOOK}\n\n${DRAFT_RULES}\n\n${draftRequest(p, me, mode, idea, tone, examples)}\nIf it's an email, start with "Subject: …". Output only the message.`;

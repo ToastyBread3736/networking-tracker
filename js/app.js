@@ -1621,6 +1621,8 @@
   themedSelect(fp.frequencyPreset);
   const filterBtn = themedSelect($('#filter'), { fit: true });
   themedSelect($('#sort'), { fit: true });
+  // The ideas dialog is closed now, so fit can't measure the options; CSS gives this one its fixed width instead.
+  themedSelect($('#draft-tone'), { fit: true }).classList.add('tone-btn');
 
   // ---------- Network / Potential tabs ----------
   // Each tab keeps its own sort; sorts that don't apply to a tab (Next touchpoint, Level vs. Contact date) are hidden.
