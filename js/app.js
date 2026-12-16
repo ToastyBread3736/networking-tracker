@@ -21,6 +21,8 @@
     for (const c of children.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : String(c));
     return el;
   }
+  NT.icons.hydrate();
+  const ico = (name, opts) => NT.icon(name, opts);
   const fullName = p => [p.firstName, p.lastName].filter(Boolean).join(' ');
   const byId = id => people.find(p => p.id === id);
 
@@ -158,26 +160,6 @@
     return h('span', { class: `by ${status}`, title: `Contact by ${p.contactBy} (${when})` }, shortDate(p.contactBy));
   }
 
-  // The "→" text glyph draws only ~5px tall next to the ~11px ✓ ✦ ✎, so the move button uses a drawn arrow
-  // of the same size instead.
-  function arrowIcon() {
-    const NS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('viewBox', '0 0 12 12');
-    svg.setAttribute('width', '12');
-    svg.setAttribute('height', '12');
-    svg.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS(NS, 'path');
-    path.setAttribute('d', 'M1.5 6h8.5M6.5 2.5L10 6l-3.5 3.5');
-    path.setAttribute('fill', 'none');
-    path.setAttribute('stroke', 'currentColor');
-    path.setAttribute('stroke-width', '1.6');
-    path.setAttribute('stroke-linecap', 'round');
-    path.setAttribute('stroke-linejoin', 'round');
-    svg.append(path);
-    return svg;
-  }
-
   function prospectRow(p) {
     return h('div', { class: 'row prospect' },
       p.metDate
@@ -189,9 +171,9 @@
       contactByCell(p),
       tagsCell(p),
       h('div', { class: 'actions' },
-        h('button', { class: 'ghost promote', title: 'Move to your network', 'aria-label': 'Move to your network', onclick: () => openPromote(p.id) }, arrowIcon()),
-        h('button', { class: 'ghost', title: 'First-contact ideas & drafts', onclick: () => openIdeas(p.id) }, '✦'),
-        h('button', { class: 'ghost', title: 'Edit', onclick: () => openPerson(p.id) }, '✎')),
+        h('button', { class: 'ghost promote', title: 'Move to your network', 'aria-label': 'Move to your network', onclick: () => openPromote(p.id) }, ico('arrow-right')),
+        h('button', { class: 'ghost', title: 'First-contact ideas & drafts', 'aria-label': 'First-contact ideas & drafts', onclick: () => openIdeas(p.id) }, ico('lightbulb')),
+        h('button', { class: 'ghost', title: 'Edit', 'aria-label': 'Edit', onclick: () => openPerson(p.id) }, ico('pencil'))),
     );
   }
 
@@ -213,9 +195,9 @@
       h('span', { class: `mode ${p.mode}` }, p.mode === 'build' ? 'Build' : 'Maintain'),
       tagsCell(p),
       h('div', { class: 'actions' },
-        h('button', { class: 'ghost', title: 'Log a touchpoint', onclick: () => openLog(p.id) }, '✓'),
-        h('button', { class: 'ghost', title: 'Ideas & drafts', onclick: () => openIdeas(p.id) }, '✦'),
-        h('button', { class: 'ghost', title: 'Edit', onclick: () => openPerson(p.id) }, '✎')),
+        h('button', { class: 'ghost', title: 'Log a touchpoint', 'aria-label': 'Log a touchpoint', onclick: () => openLog(p.id) }, ico('check')),
+        h('button', { class: 'ghost', title: 'Ideas & drafts', 'aria-label': 'Ideas & drafts', onclick: () => openIdeas(p.id) }, ico('lightbulb')),
+        h('button', { class: 'ghost', title: 'Edit', 'aria-label': 'Edit', onclick: () => openPerson(p.id) }, ico('pencil'))),
     );
   }
 
@@ -318,7 +300,7 @@
     head.replaceChildren(...LIST_HEAD[view.tab].map(([t, c]) => h('span', { class: c || null }, t)));
     head.hidden = !list.length;
     filterBtn.hidden = potential;
-    $('#btn-add').textContent = potential ? '+ Add potential connection' : '+ Add person';
+    $('#btn-add span').textContent = potential ? 'Add potential connection' : 'Add person';
 
     const tabCount = potential ? people.length - net.length : net.length;
     if (!tabCount) {
@@ -451,7 +433,7 @@
       h('li', {},
         h('span', { class: 'd' }, x.date),
         h('span', { class: 't' }, x.type),
-        h('button', { type: 'button', class: 'ghost x', title: 'Delete this touchpoint', onclick: () => deleteTouch(p, x.id) }, '✕'),
+        h('button', { type: 'button', class: 'ghost x', title: 'Delete this touchpoint', 'aria-label': 'Delete this touchpoint', onclick: () => deleteTouch(p, x.id) }, ico('x', { size: 14 })),
         x.note ? h('span', { class: 'n' }, x.note) : null));
     $('#person-touch-list').replaceChildren(...(items.length ? items
       : [h('li', {}, h('span', { class: 'empty-t' }, 'No touchpoints logged yet.'))]));
@@ -474,7 +456,7 @@
   }
 
   // ---------- repeatable rows (work, student orgs) ----------
-  // The first row is always there. "Add another … +" adds a row (up to `max`); added rows get an ✕ to remove them.
+  // The first row is always there. "+ Add another …" adds a row (up to `max`); added rows get an × to remove them.
   const JOB_FIELDS = (title, company) => [['title', 'Job title', title], ['company', 'Company / org', company]];
   const ORG_FIELDS = [['name', 'Organization', 'ACM'], ['role', 'Leadership position', 'President (blank = member)']];
   const REPEAT = {
@@ -488,7 +470,7 @@
     const row = h('div', { class: 'repeat-row' },
       cfg.fields.map(([k, label, ph]) => h('input', { 'data-k': k, 'aria-label': label, placeholder: ph, value: val[k] || '' })),
       removable
-        ? h('button', { type: 'button', class: 'ghost row-x', title: 'Remove', 'aria-label': 'Remove this row', onclick: () => removeRow(cfg, row) }, '✕')
+        ? h('button', { type: 'button', class: 'ghost row-x', title: 'Remove', 'aria-label': 'Remove this row', onclick: () => removeRow(cfg, row) }, ico('x', { size: 14 }))
         : null);
     return row;
   }
@@ -518,7 +500,7 @@
       .filter(o => Object.values(o).some(Boolean));
   }
   for (const cfg of Object.values(REPEAT)) {
-    cfg.addBtn = h('button', { type: 'button', class: 'add-row', onclick: () => addRow(cfg) }, `${cfg.add} +`);
+    cfg.addBtn = h('button', { type: 'button', class: 'add-row', onclick: () => addRow(cfg) }, ico('plus', { size: 14 }), cfg.add);
     $(cfg.box).after(cfg.addBtn);
   }
 
@@ -1024,7 +1006,7 @@
     if (!p) return;
     ideasState.id = id; ideasState.ideas = []; ideasState.selected = null;
     ideasState.seen = []; // ideas shown since opening; cleared each time the dialog opens
-    $('#btn-gen-ideas').textContent = '✦ Suggest ideas';
+    $('#btn-gen-ideas').textContent = 'Suggest ideas';
     $('#ideas-name').textContent = fullName(p);
     const d = S.dueInfo(p);
     $('#ideas-sub').textContent = (p.prospect
@@ -1076,7 +1058,7 @@
     $('#examples-source').textContent = {
       custom: '· using these (overrides defaults)',
       default: `· using your default ${tone} examples`,
-      none: `· no ${tone} defaults yet (add them in ⚙ Settings)`,
+      none: `· no ${tone} defaults yet (add them in Settings)`,
     }[source];
   }
   $('#draft-tone').addEventListener('change', updateExamplesSource);
@@ -1136,7 +1118,7 @@
         onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } },
       },
         h('span', { class: 't' }, o.name),
-        safeUrl ? h('a', { href: safeUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Check it ↗') : null,
+        safeUrl ? h('a', { href: safeUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Check it', ico('arrow-up-right', { size: 12 })) : null,
         h('span', { class: 'meta' }, [o.when, o.where, o.price].filter(Boolean).join(' · ') || 'Details not listed'),
         o.why ? h('span', { class: 'w' }, o.why) : null);
     });
@@ -1191,7 +1173,7 @@
     ideasState.selected = null;
     renderIdeas();
     $('#ideas-status').replaceChildren();
-    $('#btn-gen-ideas').textContent = '✦ Suggest ideas';
+    $('#btn-gen-ideas').textContent = 'Suggest ideas';
   });
   $('#ideas-custom').addEventListener('input', () => {
     if ($('#ideas-custom').value.trim() && ideasState.selected != null) { ideasState.selected = null; renderIdeas(); }
@@ -1209,7 +1191,7 @@
       ideasState.selected = null;
       renderIdeas();
       setBusy(btn, st, false);
-      btn.textContent = '✦ New ideas';
+      btn.textContent = 'New ideas';
       st.textContent = 'Pick one, then draft a message.';
     } catch (err) {
       setBusy(btn, st, false);
@@ -1449,7 +1431,7 @@
 
     const wrap = h('span', { class: 'combo' });
     input.replaceWith(wrap);
-    const toggle = h('button', { type: 'button', class: 'combo-toggle', tabindex: '-1', 'aria-label': 'Show options' });
+    const toggle = h('button', { type: 'button', class: 'combo-toggle', tabindex: '-1', 'aria-label': 'Show options' }, ico('chevron-down'));
     wrap.append(input, toggle);
     const menu = h('ul', { class: 'combo-menu', role: 'listbox', hidden: true });
     let items = [], active = -1, picking = false;
@@ -1473,7 +1455,7 @@
         role: 'option',
         class: [o.toLowerCase() === cur ? 'current' : '', q && !hits.includes(o) ? 'dim' : ''].filter(Boolean).join(' ') || null,
         onmousedown: e => { e.preventDefault(); pick(o); },
-      }, o));
+      }, h('span', {}, o), o.toLowerCase() === cur ? ico('check', { size: 14, cls: 'tick' }) : null));
       menu.replaceChildren(...items);
       active = q && hits.length ? 0 : ordered.findIndex(o => o.toLowerCase() === cur);
       highlight();
@@ -1535,12 +1517,14 @@
       type: 'button', class: 'select-btn' + (fit ? ' fit' : ''),
       'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-label': select.getAttribute('aria-label'),
     });
+    const text = h('span', { class: 'label' });
+    btn.append(text, ico('chevron-down', { cls: 'chev' }));
     select.before(btn);
     select.hidden = true;
     const menu = h('ul', { class: 'combo-menu', role: 'listbox', hidden: true });
     let items = [], active = -1;
 
-    const label = () => { btn.textContent = select.selectedOptions[0]?.textContent || ''; };
+    const label = () => { text.textContent = select.selectedOptions[0]?.textContent || ''; };
     // Keep the button in sync when code sets select.value directly (e.g. when a person is opened for editing).
     const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
     Object.defineProperty(select, 'value', {
@@ -1550,7 +1534,7 @@
     if (fit) {
       // Measure each option so the button doesn't change width when the choice changes.
       let widest = 0;
-      for (const o of select.options) { btn.textContent = o.textContent; widest = Math.max(widest, btn.offsetWidth); }
+      for (const o of select.options) { text.textContent = o.textContent; widest = Math.max(widest, btn.offsetWidth); }
       if (widest) btn.style.minWidth = Math.ceil(widest) + 'px';
     }
     label();
@@ -1577,7 +1561,7 @@
         class: o.selected ? 'current' : null,
         'data-index': i,
         onmousedown: e => { e.preventDefault(); pick(i); },
-      }, o.textContent));
+      }, h('span', {}, o.textContent), o.selected ? ico('check', { size: 14, cls: 'tick' }) : null));
       menu.replaceChildren(...items);
       active = opts.findIndex(x => x.o.selected);
       menu.hidden = false;
@@ -1619,6 +1603,8 @@
     return btn;
   }
   themedSelect(fp.frequencyPreset);
+  themedSelect(fs.elements.model);
+  $('#draft-examples summary').append(ico('chevron-down', { cls: 'chev' }));
   const filterBtn = themedSelect($('#filter'), { fit: true });
   themedSelect($('#sort'), { fit: true });
   // The ideas dialog is closed now, so fit can't measure the options; CSS gives this one its fixed width instead.
@@ -1654,7 +1640,7 @@
   function themedDate(input) {
     const wrap = h('span', { class: 'combo date-wrap' });
     input.replaceWith(wrap);
-    const toggle = h('button', { type: 'button', class: 'date-toggle', 'aria-label': 'Open calendar', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
+    const toggle = h('button', { type: 'button', class: 'date-toggle', 'aria-label': 'Open calendar', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, ico('calendar'));
     wrap.append(input, toggle);
     const cal = h('div', { class: 'cal', role: 'dialog', 'aria-label': 'Choose a date', hidden: true });
     cal.addEventListener('mousedown', e => e.preventDefault()); // keep focus on the toggle so blur means "clicked away"
@@ -1687,9 +1673,9 @@
       const todayOk = inRange(today);
       cal.replaceChildren(
         h('div', { class: 'cal-head' },
-          h('button', { type: 'button', tabindex: '-1', class: 'cal-nav', 'aria-label': 'Previous month', onclick: () => { keyNav = false; shiftMonth(-1); } }, '‹'),
+          h('button', { type: 'button', tabindex: '-1', class: 'cal-nav', 'aria-label': 'Previous month', onclick: () => { keyNav = false; shiftMonth(-1); } }, ico('chevron-left')),
           h('span', { class: 'cal-title' }, `${MONTHS[view.m]} ${view.y}`),
-          h('button', { type: 'button', tabindex: '-1', class: 'cal-nav', 'aria-label': 'Next month', onclick: () => { keyNav = false; shiftMonth(1); } }, '›')),
+          h('button', { type: 'button', tabindex: '-1', class: 'cal-nav', 'aria-label': 'Next month', onclick: () => { keyNav = false; shiftMonth(1); } }, ico('chevron-right'))),
         h('div', { class: 'cal-grid' },
           ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => h('span', { class: 'dow' }, d)),
           cells),

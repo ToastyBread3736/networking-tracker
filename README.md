@@ -1,6 +1,6 @@
 # networking-tracker
 
-A local, dark-themed web app for keeping track of your professional network, keeping it up, and growing it.
+A local web app for keeping track of your professional network, keeping it up, and growing it.
 
 ## Run it
 
@@ -11,10 +11,10 @@ Open `index.html` in your browser. There's no install, build step, or server.
 - **One line per person**: when the next touchpoint is due, name and role, location, level of connection (1–5), relationship, goal (Build/Maintain), and tags. Click a tag to filter by it.
 - **Multiple jobs and student orgs**: Work (job title + company) and Student organizations (org + leadership position) are repeating rows, up to 3 of each. When you fill one in, a new empty row appears, which covers professors who also run a business or students in several orgs. The list shows the first role plus `+N`; hover to see all of them.
 - **Touchpoint tracking**: the next touchpoint date is last touch + desired frequency. Rows are sorted with overdue first.
-- **Touchpoint log**: `✓` asks what it was (Coffee chat, Lunch, Text, …), the date, and notes on what you learned. Each touchpoint shows on the person's timeline (open their profile with `✎`), where you can delete it. Tick "Also add to profile notes" for lasting facts. Touchpoint notes feed into AI ideas and drafts, e.g. "likes donuts on Sundays" can become "bring donuts to the next coffee chat".
+- **Touchpoint log**: The check button (Log a touchpoint) asks what it was (Coffee chat, Lunch, Text, …), the date, and notes on what you learned. Each touchpoint shows on the person's timeline (open their profile with the pencil), where you can delete it. Tick "Also add to profile notes" for lasting facts. Touchpoint notes feed into AI ideas and drafts, e.g. "likes donuts on Sundays" can become "bring donuts to the next coffee chat".
 - **Build vs. Maintain**: each person has a goal, and it changes what kinds of ideas you get.
-- **AI ideas** (`✦`): Claude suggests 5 touchpoint ideas based on the person's role, location, relationship, level, interests, notes, and past touchpoints. Pick one, or type your own.
-- **Find real options** (`🔎`): when you pick an in-person idea (or type your own), Claude can search the web for real events or places that fit, like a brass concert for a friend who plays trombone. It searches near the locations in your and their profiles over the next 6 weeks (about 2–4 searches) and shows 2–4 options with date, place, price and a link. Click one, and the draft mentions it. It only searches when you click, so it doesn't use tokens otherwise.
+- **AI ideas** (the light bulb): Claude suggests 5 touchpoint ideas based on the person's role, location, relationship, level, interests, notes, and past touchpoints. Pick one, or type your own.
+- **Find real options**: when you pick an in-person idea (or type your own), Claude can search the web for real events or places that fit, like a brass concert for a friend who plays trombone. It searches near the locations in your and their profiles over the next 6 weeks (about 2–4 searches) and shows 2–4 options with date, place, price and a link. Click one, and the draft mentions it. It only searches when you click, so it doesn't use tokens otherwise.
 - **AI drafts**: turns the chosen idea into a short message you can edit. It opens with "Good morning", "Good afternoon" or "Good evening" based on your computer's clock. Clicking "Sent" logs the touchpoint.
 - **Writing examples**: in Settings, paste messages you've actually sent for each tone (Friendly / Professional / Casual). Drafts copy your voice, length and formatting, not the content. In the ideas dialog, **Example messages for this draft** overrides the defaults for that one message. Separate multiple examples with a `---` line.
 - **Goal relevance sort**: set a **Current goal** in Settings (e.g. "Summer 2027 internship in nuclear detection"), choose *Sort → Goal relevance*, and click **Rank**. Claude scores everyone 0–100 in one request (60 people per request) and gives a one-line reason, shown under each name. Names, emails and phone numbers aren't sent. Scores are saved in the browser, so later clicks only rank new or edited people. Changing the goal starts over.
@@ -28,7 +28,7 @@ Keyboard: `/` jumps to search, `n` adds a person.
 
 ## AI setup (optional)
 
-Open ⚙ Settings, paste a Claude API key from console.anthropic.com, and pick a model (Opus 5.5 is the default; Haiku 5.5 is cheapest). Fill in **About you** so ideas and drafts sound like you. For example, your location decides whether in-person ideas make sense.
+Open Settings (the gear), paste a Claude API key from console.anthropic.com, and pick a model (Opus 5.5 is the default; Haiku 5.5 is cheapest). Fill in **About you** so ideas and drafts sound like you. For example, your location decides whether in-person ideas make sense.
 
 **Web search** (for Find real options) is on by default for Anthropic API organizations. If you get a "web search is turned off" error, an admin can turn it on in the [Claude Console](https://platform.claude.com/settings/capabilities) under Settings → Capabilities. Each search costs $0.01, plus tokens for the pages it reads, so a typical search click costs a few cents.
 

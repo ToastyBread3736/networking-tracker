@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Network Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- Inter; if it can't load (offline), the system sans-serif is used instead -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -27,12 +31,12 @@
         <option value="contactBy" data-tab="potential">Contact by</option>
         <option value="name">Name</option>
         <option value="level" data-tab="network">Level</option>
-        <option value="goal">Goal relevance ✦</option>
+        <option value="goal">Goal relevance</option>
       </select>
-      <button id="btn-add" class="primary">+ Add person</button>
+      <button id="btn-add" class="primary"><i data-icon="plus"></i><span>Add person</span></button>
       <button id="btn-import" title="Import JSON">Import</button>
       <button id="btn-export" title="Export JSON">Export</button>
-      <button id="btn-settings" class="icon" title="Settings" aria-label="Settings">⚙</button>
+      <button id="btn-settings" class="icon-btn" title="Settings" aria-label="Settings"><i data-icon="settings"></i></button>
       <input id="import-file" type="file" accept=".json,application/json" hidden>
     </div>
   </header>
@@ -55,14 +59,14 @@
         <div class="li-actions">
           <button type="button" id="btn-scan-card">Scan business card</button>
           <span class="info">
-            <button type="button" class="info-btn" aria-label="How to scan a business card" aria-describedby="card-info">i</button>
+            <button type="button" class="info-btn" aria-label="How to scan a business card" aria-describedby="card-info"><i data-icon="info"></i></button>
             <span class="info-pop" id="card-info" role="tooltip">
               <b>Scan a business card</b>
               <span>Works with your <b>laptop webcam</b>, an <b>iPhone</b> or an <b>Android</b> phone. Pick the camera from the list in the scan window; your choice is remembered.</span>
               <span class="info-sub">Laptop webcam</span>
               <span>Nothing to set up. Allow camera access the first time.</span>
               <span class="info-sub">iPhone (Camo)</span>
-              <span>Install <b>Camo</b> on the iPhone and <b>Camo Studio</b> on this laptop, open Camo on the phone, and connect by USB or the same Wi-Fi. It shows up as <b>Camo</b>. <a href="https://reincubate.com/camo/" target="_blank" rel="noopener noreferrer">Get Camo ↗</a></span>
+              <span>Install <b>Camo</b> on the iPhone and <b>Camo Studio</b> on this laptop, open Camo on the phone, and connect by USB or the same Wi-Fi. It shows up as <b>Camo</b>. <a href="https://reincubate.com/camo/" target="_blank" rel="noopener noreferrer">Get Camo</a></span>
               <span class="info-sub">Android (Phone Link)</span>
               <span>Link the phone with <b>Phone Link</b> on Windows 11, then turn on <b>Use as a connected camera</b> in Windows Settings → Bluetooth &amp; devices → Mobile devices. It usually shows up as <b>Windows Virtual Camera</b>.</span>
               <span class="info-sub">Then</span>
@@ -71,13 +75,13 @@
           </span>
           <button type="button" id="btn-li-pdf">Fill from LinkedIn PDF</button>
           <span class="info">
-            <button type="button" class="info-btn" aria-label="How to get a LinkedIn profile PDF" aria-describedby="li-info">i</button>
+            <button type="button" class="info-btn" aria-label="How to get a LinkedIn profile PDF" aria-describedby="li-info"><i data-icon="info"></i></button>
             <span class="info-pop" id="li-info" role="tooltip">
               <b>Fill this profile from LinkedIn</b>
               <span>1. On their LinkedIn profile, click <b>More</b> (the <b>⋯</b> next to <b>Message</b>) → <b>Save to PDF</b>.</span>
               <span>2. Click <b>Fill from LinkedIn PDF</b> and pick the downloaded file.</span>
               <span>3. Choose what to fill in, then click <b>Save</b>.</span>
-              <a href="https://www.linkedin.com/help/linkedin/answer/a541960/save-a-profile-as-a-pdf?lang=en" target="_blank" rel="noopener noreferrer">LinkedIn help: Save a profile as a PDF ↗</a>
+              <a href="https://www.linkedin.com/help/linkedin/answer/a541960/save-a-profile-as-a-pdf?lang=en" target="_blank" rel="noopener noreferrer">LinkedIn help: Save a profile as a PDF</a>
             </span>
           </span>
         </div>
@@ -159,13 +163,13 @@
       <section id="person-touches" class="touches" hidden>
         <div class="touches-head">
           <h3>Touchpoints</h3>
-          <button type="button" id="btn-person-log">+ Log touchpoint</button>
+          <button type="button" id="btn-person-log"><i data-icon="plus"></i>Log touchpoint</button>
         </div>
         <ul id="person-touch-list" class="timeline"></ul>
       </section>
       <div class="dlg-actions">
         <button type="button" id="btn-delete" class="danger" hidden>Delete</button>
-        <button type="button" id="btn-promote" class="prospect-only" hidden title="Move them to your Network tab with a touchpoint schedule">Move to network →</button>
+        <button type="button" id="btn-promote" class="prospect-only" hidden title="Move them to your Network tab with a touchpoint schedule">Move to network</button>
         <span class="spacer"></span>
         <button type="button" data-close>Cancel</button>
         <button type="submit" class="primary">Save</button>
@@ -247,7 +251,7 @@
           <input id="ideas-focus" placeholder="e.g. they just got promoted · I'm in Seattle next month · want advice on PM internships">
         </label>
         <div class="row-btns">
-          <button id="btn-gen-ideas" class="primary">✦ Suggest ideas</button>
+          <button id="btn-gen-ideas" class="primary">Suggest ideas</button>
           <button id="btn-copy-ideas-prompt">Copy prompt</button>
           <span id="ideas-status" class="muted"></span>
         </div>
@@ -257,7 +261,7 @@
         </label>
         <div id="options-box" class="options-box" hidden>
           <div class="row-btns">
-            <button id="btn-find-options">🔎 Find real options</button>
+            <button id="btn-find-options">Find real options</button>
             <button id="btn-copy-options-prompt">Copy prompt</button>
             <span id="options-status" class="muted"></span>
           </div>
@@ -272,7 +276,7 @@
             <option value="professional">Professional</option>
             <option value="casual">Casual</option>
           </select>
-          <button id="btn-draft" class="primary">✉ Draft message</button>
+          <button id="btn-draft" class="primary">Draft message</button>
           <button id="btn-copy-draft-prompt">Copy prompt</button>
           <span id="draft-status" class="muted"></span>
         </div>
@@ -285,7 +289,7 @@
           <textarea id="draft-body" rows="8"></textarea>
           <div class="row-btns">
             <button id="btn-copy-draft">Copy message</button>
-            <button id="btn-log-sent" class="primary">✓ Sent — log touchpoint</button>
+            <button id="btn-log-sent" class="primary">Sent — log touchpoint</button>
           </div>
         </div>
       </section>
@@ -433,6 +437,7 @@
   <div id="toast" class="toast" hidden></div>
 
   <!-- Plain scripts (not modules) so the app works when opened straight from disk via file:// -->
+  <script src="js/icons.js"></script>
   <script src="js/store.js"></script>
   <script src="js/prompts.js"></script>
   <script src="js/ai.js"></script>
