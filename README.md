@@ -22,7 +22,7 @@ Open `index.html` in your browser. There's no install, build step, or server.
 - **Fill from LinkedIn PDF**: on someone's LinkedIn profile, click More (the ⋯ next to Message) → Save to PDF, then choose **Autofill → From LinkedIn PDF** in their profile form here. The PDF is read in your browser, and nothing is sent anywhere or uses the API. A preview lets you pick what to fill in: name, location, email, phone, profile URL, up to 3 work roles, student details from a degree still in progress, and a notes summary (headline, top skills, about, earlier roles). Fields that already have something are unticked, and nothing is saved until you click Save.
 - **Resume**: in Settings, upload a PDF or .txt (the text is extracted in your browser) or paste it in, then trim it if needed. It's sent only for professional and peer contacts, never for friends. Ideas can use real overlap (your detector research and a nuclear engineering professor), and a draft mentions at most one relevant item. It's capped at about 1,500 tokens per request and is included in JSON exports.
 - **Command menu**: press **Ctrl+K** (⌘K on a Mac) to find anyone by name, company, city or tag, or to run an action. Enter opens their profile, Ctrl+Enter opens ideas & drafts, and Alt+Enter logs a touchpoint. With nothing typed it lists who's overdue. `/` jumps to search and `N` adds a person.
-- **Copy prompt**: every AI step can be copied as a prompt to paste into claude.ai, so you don't need an API key.
+- **Copy prompt**: without an API key, every AI step can be copied as a prompt to paste into claude.ai. The buttons hide once a key is saved.
 - **Local storage + Export/Import**: data lives in your browser's localStorage. The **⋯** menu next to Settings has Export, which saves a JSON backup, and Import, which can merge it into or replace your current data. Your API key is never exported.
 
 Keyboard: `/` jumps to search, `n` adds a person.
@@ -44,10 +44,12 @@ The rules for choosing ideas (coffee chats for mid-level senior contacts, lunch 
 | File | Purpose |
 |---|---|
 | `index.html` | Layout and dialogs |
-| `css/styles.css` | Dark theme |
+| `css/styles.css` | Design tokens (colors, type, spacing, radii, motion) and all styles |
+| `fonts/` | Inter, bundled so it works offline (SIL Open Font License) |
 | `js/store.js` | localStorage, import/export, due-date math |
 | `js/prompts.js` | Playbook and prompt builders (shared by AI and Copy prompt) |
 | `js/ai.js` | Claude API calls (structured JSON output) |
+| `js/icons.js` | The app's icon set |
 | `js/app.js` | UI logic |
 
 > Tip: export a backup now and then. Clearing your browser data deletes localStorage.

@@ -1,3 +1,13 @@
+/* Inter, bundled (fonts/InterVariable.woff2, SIL Open Font License: fonts/Inter-LICENSE.txt), so it works offline
+   and nothing is fetched from a font service. One variable file covers every weight. */
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* =====================================================================================================
    Design tokens: the only place colors, type, spacing, radii, shadows and motion are defined.
    Calm, warm, mostly monochrome. One accent (blue) for primary actions, focus and selection.
@@ -249,6 +259,19 @@ main {
 .tag:hover { color: var(--text); background: var(--pressed); }
 .tags .tag { flex: none; }
 .tags .more { cursor: default; color: var(--text); }
+.tags .more:hover, .tags .more:focus-visible, .tags .more[aria-describedby] { background: var(--pressed); outline: none; }
+
+/* popover with the tags hidden behind "+N" */
+.tag-pop {
+  --pad: var(--space-2);
+  position: fixed; z-index: 40; display: flex; flex-wrap: wrap; gap: var(--space-1); max-width: 260px;
+  padding: var(--pad); background: var(--surface); border-radius: var(--radius-md); box-shadow: var(--shadow-popover);
+  transform-origin: top left;
+  transition: opacity var(--dur-base) var(--ease-out), scale var(--dur-base) var(--ease-out), translate var(--dur-base) var(--ease-out);
+}
+@starting-style { .tag-pop { opacity: 0; scale: .9; translate: 0 -4px; } }
+.tag-pop.closing { opacity: 0; scale: .9; translate: 0 -4px; transition-duration: var(--dur-fast); transition-timing-function: var(--ease-in); pointer-events: none; }
+.tag-pop .tag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tags.squeeze .tag:first-child { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .actions { display: flex; gap: var(--space-0-5); justify-content: flex-end; }
 .actions .ghost { width: var(--control-h-sm); height: var(--control-h-sm); padding: 0; }
@@ -508,6 +531,19 @@ code { font-family: var(--font-mono); background: var(--surface-sunken); border-
 
 /* action menus: icon, label, and a one-line hint */
 .action-menu { min-width: 240px; }
+/* drop down from the button: grows from 90% at the button's edge, folds back up on close */
+.action-menu {
+  transform-origin: top left;
+  transition: opacity var(--dur-base) var(--ease-out), scale var(--dur-base) var(--ease-out), translate var(--dur-base) var(--ease-out);
+}
+.action-menu.from-right { transform-origin: top right; }
+@starting-style { .action-menu { opacity: 0; scale: .9; translate: 0 -4px; } }
+.action-menu.closing { opacity: 0; scale: .9; translate: 0 -4px; transition-duration: var(--dur-fast); transition-timing-function: var(--ease-in); pointer-events: none; }
+/* menu buttons open something rather than act: no press squeeze, just the open state */
+button[aria-haspopup]:active { transform: none; }
+#btn-autofill[aria-expanded="true"] { background: var(--surface-hover); border-color: var(--border-hover); }
+#btn-autofill .icon { transition: rotate var(--dur-base) var(--ease-in-out); }
+#btn-autofill[aria-expanded="true"] .icon { rotate: 180deg; }
 .action-menu li { justify-content: flex-start; align-items: flex-start; gap: var(--space-2); padding: var(--space-1-5) var(--space-2); white-space: normal; }
 .action-menu li .icon { color: var(--text-2); margin-top: 3px; }
 .action-menu .mi { display: flex; flex-direction: column; min-width: 0; }

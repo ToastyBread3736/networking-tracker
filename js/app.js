@@ -179,7 +179,7 @@
     if (!p.tags.length) return h('span', { class: 'tags col-opt empty-cell' }, '—');
     return h('span', { class: 'tags col-opt' },
       p.tags.map(t => h('span', { class: 'tag', 'data-t': t, title: `Filter by #${t}`, onclick: () => setQuery('#' + t) }, t)),
-      h('span', { class: 'tag more', hidden: true }));
+      h('span', { class: 'tag more', hidden: true, tabindex: '0', 'aria-haspopup': 'true' }));
   }
 
   // Days until a potential connection's Contact by date (negative = missed), or null if none is set.
@@ -396,11 +396,58 @@
       more.hidden = false;
       more.textContent = `+${tags.length - shown}`;
     }
-    more.title = tags.slice(shown).map(t => t.dataset.t).join(', ');
+    more.dataset.rest = tags.slice(shown).map(t => t.dataset.t).join(','); // shown in a popover on hover (tags never contain commas)
+    more.setAttribute('aria-label', `${tags.length - shown} more tags: ${tags.slice(shown).map(t => t.dataset.t).join(', ')}`);
     // A single tag that's still too long gets an ellipsis instead of being clipped.
     if (cell.scrollWidth > cell.clientWidth + 1) cell.classList.add('squeeze');
   }
   function fitAllTags() { document.querySelectorAll('#list .tags').forEach(fitTags); }
+
+  // Hovering (or focusing) a "+N" shows the hidden tags in a small popover; click one to filter by it.
+  // It lives in <body> so the clipped table cell can't cut it off, and it grows from 90% like the menus.
+  const tagPop = h('div', { class: 'tag-pop', id: 'tag-pop', role: 'tooltip', hidden: true });
+  document.body.append(tagPop);
+  let tagPopTimer, tagPopClosing, tagPopFor = null;
+  function showTagPop(more) {
+    clearTimeout(tagPopTimer);
+    clearTimeout(tagPopClosing);
+    tagPop.classList.remove('closing');
+    if (tagPopFor === more && !tagPop.hidden) return;
+    const rest = (more.dataset.rest || '').split(',').filter(Boolean);
+    if (!rest.length) return;
+    tagPopFor = more;
+    tagPop.replaceChildren(...rest.map(t => h('span', {
+      class: 'tag', role: 'button', tabindex: '0', title: `Filter by #${t}`,
+      onclick: () => { hideTagPop(true); setQuery('#' + t); },
+      onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } },
+    }, t)));
+    tagPop.hidden = false;
+    const r = more.getBoundingClientRect();
+    tagPop.style.top = (r.bottom + 6) + 'px';
+    tagPop.style.left = Math.max(8, Math.min(r.left - 8, window.innerWidth - tagPop.offsetWidth - 8)) + 'px';
+    more.setAttribute('aria-describedby', 'tag-pop');
+  }
+  function hideTagPop(now = false) {
+    clearTimeout(tagPopTimer);
+    if (tagPop.hidden) return;
+    tagPopFor?.removeAttribute('aria-describedby');
+    tagPopFor = null;
+    if (now || !motionOK()) { tagPop.hidden = true; tagPop.classList.remove('closing'); return; }
+    tagPop.classList.add('closing');
+    clearTimeout(tagPopClosing);
+    tagPopClosing = setTimeout(() => { tagPop.hidden = true; tagPop.classList.remove('closing'); }, 120);
+  }
+  const hideTagPopSoon = () => { clearTimeout(tagPopTimer); tagPopTimer = setTimeout(hideTagPop, 180); }; // time to reach the popover
+  const moreOf = e => e.target.closest?.('#list .tag.more');
+  $('#list').addEventListener('pointerover', e => { const m = moreOf(e); if (m) showTagPop(m); });
+  $('#list').addEventListener('pointerout', e => { if (moreOf(e)) hideTagPopSoon(); });
+  $('#list').addEventListener('focusin', e => { const m = moreOf(e); if (m) showTagPop(m); });
+  $('#list').addEventListener('focusout', e => { if (moreOf(e) && !tagPop.contains(e.relatedTarget)) hideTagPopSoon(); });
+  tagPop.addEventListener('pointerenter', () => clearTimeout(tagPopTimer));
+  tagPop.addEventListener('pointerleave', hideTagPopSoon);
+  tagPop.addEventListener('focusout', e => { if (!tagPop.contains(e.relatedTarget)) hideTagPopSoon(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !tagPop.hidden) hideTagPop(true); });
+  document.addEventListener('scroll', () => hideTagPop(true), true);
   let fitFrame;
   window.addEventListener('resize', () => {
     cancelAnimationFrame(fitFrame);
@@ -1015,7 +1062,7 @@
   menuButton($('#btn-autofill'), [
     { icon: 'camera', label: 'Scan business card', hint: 'Laptop webcam or phone camera', onSelect: openScan },
     { icon: 'file-text', label: 'From LinkedIn PDF', hint: 'On their profile: More → Save to PDF', onSelect: () => $('#li-file').click() },
-  ]);
+  ], { hover: true });
   themedSelect(camSel);
   camSel.addEventListener('change', () => { saveCam(camSel.value); camMode(false); startCam(camSel.value); });
   $('#btn-cam-capture').addEventListener('click', capture);
@@ -1060,6 +1107,12 @@
     return ideasState.selected != null ? ideasState.ideas[ideasState.selected] : null;
   }
 
+  // "Copy prompt" is the way to use claude.ai without an API key; with a key saved, the buttons only add noise.
+  function updateCopyPrompts() {
+    const hasKey = !!S.getSettings().apiKey;
+    for (const id of ['#btn-copy-ideas-prompt', '#btn-copy-options-prompt', '#btn-copy-draft-prompt']) $(id).hidden = hasKey;
+  }
+
   function openIdeas(id) {
     const p = byId(id);
     if (!p) return;
@@ -1093,6 +1146,7 @@
     $('#draft-tone').value = defaultTone(p);
     updateExamplesSource();
     renderHistory(p);
+    updateCopyPrompts();
     dlgIdeas.showModal();
   }
 
@@ -1440,7 +1494,7 @@
     raw.jobs = readRepeat(REPEAT.myJobs).slice(0, 3);
     raw.role = ''; // replaced by the work rows above
     S.saveSettings(raw);
-    if (dlgIdeas.open) updateExamplesSource();
+    if (dlgIdeas.open) { updateExamplesSource(); updateCopyPrompts(); }
     dlgSettings.close();
     rankMsg = null;
     render(); // the goal may have changed
@@ -1519,11 +1573,13 @@
   });
   // ---------- action menus (Autofill, Import/Export) ----------
   // A button that opens a short list of actions. Focus stays on the button; arrows move, Enter picks, Esc closes.
-  function menuButton(btn, items, { align = 'left' } = {}) {
+  // The menu drops down from the button (it grows from 90% at the button's edge) and folds back up when it closes.
+  // `hover`: it also opens when the mouse rests on the button, and closes once the mouse has left both.
+  function menuButton(btn, items, { align = 'left', hover = false } = {}) {
     btn.setAttribute('aria-haspopup', 'menu');
     btn.setAttribute('aria-expanded', 'false');
-    const menu = h('ul', { class: 'combo-menu action-menu', role: 'menu', hidden: true });
-    let els = [], active = -1;
+    const menu = h('ul', { class: 'combo-menu action-menu from-' + align, role: 'menu', hidden: true });
+    let els = [], active = -1, isOpen = false, byHover = false, closing, hoverTimer;
     const highlight = () => els.forEach((li, i) => li.classList.toggle('active', i === active));
     function place() {
       const r = btn.getBoundingClientRect();
@@ -1532,6 +1588,9 @@
       menu.style.top = (r.bottom + 4) + 'px';
     }
     function open(first = -1) {
+      clearTimeout(closing);
+      menu.classList.remove('closing'); // reopening mid-close just reverses the fold
+      isOpen = true;
       if (!menu.isConnected) (btn.closest('dialog') || document.body).append(menu);
       els = items.map((it, i) => h('li', {
         role: 'menuitem',
@@ -1545,28 +1604,55 @@
       highlight();
       place();
     }
-    function close() { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+    function close() {
+      clearTimeout(hoverTimer);
+      if (!isOpen) return;
+      isOpen = false;
+      byHover = false;
+      btn.setAttribute('aria-expanded', 'false');
+      if (!motionOK()) { menu.hidden = true; return; }
+      menu.classList.add('closing');
+      closing = setTimeout(() => { menu.hidden = true; menu.classList.remove('closing'); }, 120);
+    }
     function choose(i) { close(); items[i].onSelect(); }
-    btn.addEventListener('mousedown', e => { if (btn.disabled) return; e.preventDefault(); btn.focus(); menu.hidden ? open() : close(); });
-    btn.addEventListener('click', e => { if (e.detail === 0) (menu.hidden ? open(0) : close()); }); // keyboard Enter/Space
-    btn.addEventListener('blur', close);
+    btn.addEventListener('mousedown', e => {
+      if (btn.disabled) return;
+      e.preventDefault();
+      btn.focus();
+      if (isOpen && byHover) { byHover = false; return; } // already opened by hovering: the click keeps it open
+      isOpen ? close() : open();
+    });
+    btn.addEventListener('click', e => { if (e.detail === 0) (isOpen ? close() : open(0)); }); // keyboard Enter/Space
+    btn.addEventListener('blur', () => { if (!byHover) close(); });
+    if (hover) {
+      const stay = () => clearTimeout(hoverTimer);
+      const leave = e => { if (e.pointerType !== 'mouse' || !byHover) return; clearTimeout(hoverTimer); hoverTimer = setTimeout(close, 220); };
+      btn.addEventListener('pointerenter', e => {
+        if (e.pointerType !== 'mouse' || btn.disabled) return;
+        stay();
+        if (!isOpen) hoverTimer = setTimeout(() => { open(); byHover = true; }, 120); // a short pause, so passing over doesn't open it
+      });
+      btn.addEventListener('pointerleave', leave);
+      menu.addEventListener('pointerenter', stay);
+      menu.addEventListener('pointerleave', leave);
+    }
     btn.addEventListener('keydown', e => {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
-        if (menu.hidden) { open(0); return; }
+        if (!isOpen) { open(0); return; }
         const n = els.length;
         active = e.key === 'ArrowDown' ? (active + 1) % n : (active - 1 + n) % n;
         highlight();
-      } else if ((e.key === 'Enter' || e.key === ' ') && !menu.hidden && active >= 0) {
+      } else if ((e.key === 'Enter' || e.key === ' ') && isOpen && active >= 0) {
         e.preventDefault();
         choose(active);
-      } else if (e.key === 'Escape' && !menu.hidden) {
+      } else if (e.key === 'Escape' && isOpen) {
         e.preventDefault();
         e.stopPropagation();
         close();
       } else if (e.key === 'Tab') close();
     });
-    document.addEventListener('scroll', e => { if (!menu.hidden && e.target !== menu) close(); }, true);
+    document.addEventListener('scroll', e => { if (isOpen && e.target !== menu) close(); }, true);
     window.addEventListener('resize', close);
   }
 
