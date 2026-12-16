@@ -28,6 +28,19 @@
 
   function persist() { S.savePeople(people); render(); }
 
+  // Clicking the dimmed backdrop closes a popup window, the same as Cancel. Clicks on the dialog's own padding
+  // also target the <dialog>, so the click position is checked against its box. The press has to start outside
+  // too, so dragging a text selection out of a field doesn't close it.
+  function closeOnClickOutside(dlg) {
+    const outside = e => {
+      const r = dlg.getBoundingClientRect();
+      return e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+    };
+    let downOutside = false;
+    dlg.addEventListener('pointerdown', e => { downOutside = outside(e); });
+    dlg.addEventListener('click', e => { if (downOutside && outside(e)) dlg.close(); downOutside = false; });
+  }
+
   // ---------- motion ----------
   // Frequency rule: things done all the time (typing, filtering, sorting, switching tabs, opening menus) are instant.
   // Less frequent changes to the data (add, delete, log, move, import, undo) animate the rows into place with a View
@@ -1563,6 +1576,7 @@
 
   // ---------- wiring ----------
   document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+  document.querySelectorAll('dialog').forEach(closeOnClickOutside);
   $('#btn-add').addEventListener('click', () => openPerson(null, { prospect: view.tab === 'potential' }));
   $('#search').addEventListener('input', e => { view.query = e.target.value; render(); });
   $('#filter').addEventListener('change', e => { view.filter = e.target.value; render(); });
@@ -1970,7 +1984,6 @@
       cmdRun(cmdActive, e);
     }
   });
-  dlgCmd.addEventListener('click', e => { if (e.target === dlgCmd) dlgCmd.close(); }); // click outside the panel
   document.addEventListener('keydown', e => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'k') return;
     if (dlgCmd.open) { e.preventDefault(); dlgCmd.close(); return; }
