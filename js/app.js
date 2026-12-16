@@ -128,10 +128,6 @@
   }
   // Overdue = a network touchpoint past due, or a missed Contact by date.
   const isOverdue = p => (p.prospect ? (contactByDays(p) ?? 0) < 0 : S.dueInfo(p).days < 0);
-  const isThisWeek = p => {
-    const d = p.prospect ? contactByDays(p) : S.dueInfo(p).days;
-    return d !== null && d >= 0 && d <= 7;
-  };
   function whoCell(p) {
     const g = view.sort === 'goal' ? goalView.scores.get(p.id) : null;
     return h('div', { class: 'who', title: 'Edit', onclick: () => openPerson(p.id) },
@@ -192,7 +188,7 @@
       h('span', { class: 'level', title: `Level ${p.level}: ${S.LEVELS[p.level]}` },
         [1, 2, 3, 4, 5].map(i => h('i', { class: i <= p.level ? 'on' : '' }))),
       h('span', { class: 'rel col-opt', title: p.relationship }, p.relationship || '—'),
-      h('span', { class: `mode ${p.mode}` }, p.mode === 'build' ? 'Build' : 'Maintain'),
+      h('span', { class: 'mode' }, p.mode === 'build' ? 'Build' : 'Maintain'),
       tagsCell(p),
       h('div', { class: 'actions' },
         h('button', { class: 'ghost', title: 'Log a touchpoint', 'aria-label': 'Log a touchpoint', onclick: () => openLog(p.id) }, ico('check')),
@@ -291,9 +287,7 @@
       let badge = t.querySelector('.tab-overdue');
       if (!badge) { badge = h('span', { class: 'tab-overdue' }); t.append(badge); }
       badge.hidden = !late;
-      badge.textContent = late;
-      badge.title = `${late} overdue`;
-      t.title = late ? `${members.length} ${t.dataset.tab === 'potential' ? 'potential connections' : 'people'}, ${late} overdue` : '';
+      badge.textContent = `${late} overdue`;
     });
     const head = document.querySelector('.list-head');
     head.className = 'list-head' + (potential ? ' prospect' : '');
@@ -319,13 +313,6 @@
       box.replaceChildren(...list.map(row));
       fitAllTags();
     }
-    // Overdue / this week count both tabs: touchpoints due plus Contact by dates.
-    const overdue = people.filter(isOverdue).length;
-    const soon = people.filter(isThisWeek).length;
-    $('#stats').replaceChildren(
-      h('span', {}, h('b', {}, net.length), ' people'),
-      h('span', { class: overdue ? 'red' : '' }, h('b', {}, overdue), ' overdue'),
-      h('span', { class: soon ? 'amber' : '' }, h('b', {}, soon), ' this week'));
   }
 
   // Show as many whole tags as fit in the column, then "+N" (hover it to see the rest).
@@ -431,7 +418,7 @@
     $('#person-touches').hidden = false;
     const items = [...p.history].reverse().map(x =>
       h('li', {},
-        h('span', { class: 'd' }, x.date),
+        h('span', { class: 'd', title: x.date }, shortDate(x.date)),
         h('span', { class: 't' }, x.type),
         h('button', { type: 'button', class: 'ghost x', title: 'Delete this touchpoint', 'aria-label': 'Delete this touchpoint', onclick: () => deleteTouch(p, x.id) }, ico('x', { size: 14 })),
         x.note ? h('span', { class: 'n' }, x.note) : null));
@@ -652,14 +639,13 @@
     return pages;
   }
 
-  $('#btn-li-pdf').addEventListener('click', () => $('#li-file').click());
   $('#li-file').addEventListener('change', async e => {
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
-    const btn = $('#btn-li-pdf');
+    const btn = $('#btn-autofill'), label = btn.querySelector('span');
     btn.disabled = true;
-    btn.textContent = 'Reading PDF…';
+    label.textContent = 'Reading PDF…';
     try {
       const data = NT.linkedin.parse(await pdfLayout(file));
       if (!data) throw new Error("That doesn't look like a LinkedIn profile PDF. On their LinkedIn profile, click More (the ⋯ next to Message), then Save to PDF.");
@@ -669,7 +655,7 @@
       toast(err.message || String(err));
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Fill from LinkedIn PDF';
+      label.textContent = 'Autofill';
     }
   });
 
@@ -950,13 +936,17 @@
     }
   }
 
-  $('#btn-scan-card').addEventListener('click', () => {
+  function openScan() {
     camShot = null;
     camMode(false);
     camStatus('Hold the card inside the frame, then Capture (or press Space).');
     dlgCam.showModal();
     startCam(savedCam());
-  });
+  }
+  menuButton($('#btn-autofill'), [
+    { icon: 'camera', label: 'Scan business card', hint: 'Laptop webcam or phone camera', onSelect: openScan },
+    { icon: 'file-text', label: 'From LinkedIn PDF', hint: 'On their profile: More → Save to PDF', onSelect: () => $('#li-file').click() },
+  ]);
   themedSelect(camSel);
   camSel.addEventListener('change', () => { saveCam(camSel.value); camMode(false); startCam(camSel.value); });
   $('#btn-cam-capture').addEventListener('click', capture);
@@ -1067,7 +1057,7 @@
   function renderHistory(p) {
     $('#history-section').hidden = !p.history.length;
     $('#history-list').replaceChildren(...p.history.slice(-5).reverse().map(x =>
-      h('li', {}, h('span', {}, x.date), x.type, x.note ? h('span', { class: 'hn' }, x.note) : null)));
+      h('li', {}, h('span', { title: x.date }, shortDate(x.date)), x.type, x.note ? h('span', { class: 'hn' }, x.note) : null)));
   }
 
   function renderIdeas() {
@@ -1357,17 +1347,21 @@
   });
 
   // ---------- export / import ----------
-  $('#btn-export').addEventListener('click', () => {
+  function exportJSON() {
     const blob = new Blob([S.exportJSON(people)], { type: 'application/json' });
     const a = h('a', { href: URL.createObjectURL(blob), download: `network-${S.todayISO()}.json` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     toast(`Exported ${people.length} people`);
-  });
+  }
 
   const dlgImport = $('#dlg-import');
   let pendingImport = null;
-  $('#btn-import').addEventListener('click', () => $('#import-file').click());
+  const importJSON = () => $('#import-file').click();
+  menuButton($('#btn-more'), [
+    { icon: 'upload', label: 'Import…', hint: 'Merge or replace from a JSON file', onSelect: importJSON },
+    { icon: 'download', label: 'Export', hint: 'Download everyone as JSON', onSelect: exportJSON },
+  ], { align: 'right' });
   $('#import-file').addEventListener('change', async e => {
     const file = e.target.files[0];
     e.target.value = '';
@@ -1417,6 +1411,59 @@
     if (e.key === '/' && !e.target.closest('input, textarea, select, dialog')) { e.preventDefault(); $('#search').focus(); }
     if (e.key === 'n' && !e.target.closest('input, textarea, select, dialog')) { e.preventDefault(); openPerson(null, { prospect: view.tab === 'potential' }); }
   });
+  // ---------- action menus (Autofill, Import/Export) ----------
+  // A button that opens a short list of actions. Focus stays on the button; arrows move, Enter picks, Esc closes.
+  function menuButton(btn, items, { align = 'left' } = {}) {
+    btn.setAttribute('aria-haspopup', 'menu');
+    btn.setAttribute('aria-expanded', 'false');
+    const menu = h('ul', { class: 'combo-menu action-menu', role: 'menu', hidden: true });
+    let els = [], active = -1;
+    const highlight = () => els.forEach((li, i) => li.classList.toggle('active', i === active));
+    function place() {
+      const r = btn.getBoundingClientRect();
+      const left = align === 'right' ? r.right - menu.offsetWidth : r.left;
+      menu.style.left = Math.max(8, Math.min(left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+      menu.style.top = (r.bottom + 4) + 'px';
+    }
+    function open(first = -1) {
+      if (!menu.isConnected) (btn.closest('dialog') || document.body).append(menu);
+      els = items.map((it, i) => h('li', {
+        role: 'menuitem',
+        onmousedown: e => { e.preventDefault(); choose(i); },
+        onmousemove: () => { if (active !== i) { active = i; highlight(); } },
+      }, it.icon ? ico(it.icon) : null, h('span', { class: 'mi' }, h('span', {}, it.label), it.hint ? h('small', {}, it.hint) : null)));
+      menu.replaceChildren(...els);
+      menu.hidden = false;
+      btn.setAttribute('aria-expanded', 'true');
+      active = first;
+      highlight();
+      place();
+    }
+    function close() { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+    function choose(i) { close(); items[i].onSelect(); }
+    btn.addEventListener('mousedown', e => { if (btn.disabled) return; e.preventDefault(); btn.focus(); menu.hidden ? open() : close(); });
+    btn.addEventListener('click', e => { if (e.detail === 0) (menu.hidden ? open(0) : close()); }); // keyboard Enter/Space
+    btn.addEventListener('blur', close);
+    btn.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (menu.hidden) { open(0); return; }
+        const n = els.length;
+        active = e.key === 'ArrowDown' ? (active + 1) % n : (active - 1 + n) % n;
+        highlight();
+      } else if ((e.key === 'Enter' || e.key === ' ') && !menu.hidden && active >= 0) {
+        e.preventDefault();
+        choose(active);
+      } else if (e.key === 'Escape' && !menu.hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      } else if (e.key === 'Tab') close();
+    });
+    document.addEventListener('scroll', e => { if (!menu.hidden && e.target !== menu) close(); }, true);
+    window.addEventListener('resize', close);
+  }
+
   // ---------- pick-or-type dropdowns ----------
   // Replaces a native <datalist> (unstyled, misaligned, and it hides every option that doesn't match the text)
   // with a themed menu the width of the box. It always lists every option: typing moves matches to the top.

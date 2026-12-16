@@ -12,10 +12,7 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
-      <h1>Network</h1>
-      <div class="stats" id="stats"></div>
-    </div>
+    <h1>Network</h1>
     <div class="controls">
       <input id="search" type="search" placeholder="Search name, job, tag, city…" autocomplete="off">
       <select id="filter" aria-label="Filter">
@@ -33,10 +30,9 @@
         <option value="level" data-tab="network">Level</option>
         <option value="goal">Goal relevance</option>
       </select>
+      <button id="btn-settings" class="icon-btn ghost" title="Settings" aria-label="Settings"><i data-icon="settings"></i></button>
+      <button id="btn-more" class="icon-btn ghost" title="Import and export" aria-label="Import and export"><i data-icon="more"></i></button>
       <button id="btn-add" class="primary"><i data-icon="plus"></i><span>Add person</span></button>
-      <button id="btn-import" title="Import JSON">Import</button>
-      <button id="btn-export" title="Export JSON">Export</button>
-      <button id="btn-settings" class="icon-btn" title="Settings" aria-label="Settings"><i data-icon="settings"></i></button>
       <input id="import-file" type="file" accept=".json,application/json" hidden>
     </div>
   </header>
@@ -56,47 +52,19 @@
     <form id="form-person" method="dialog">
       <div class="dlg-head">
         <h2 id="person-title">Add person</h2>
-        <div class="li-actions">
-          <button type="button" id="btn-scan-card">Scan business card</button>
-          <span class="info">
-            <button type="button" class="info-btn" aria-label="How to scan a business card" aria-describedby="card-info"><i data-icon="info"></i></button>
-            <span class="info-pop" id="card-info" role="tooltip">
-              <b>Scan a business card</b>
-              <span>Works with your <b>laptop webcam</b>, an <b>iPhone</b> or an <b>Android</b> phone. Pick the camera from the list in the scan window; your choice is remembered.</span>
-              <span class="info-sub">Laptop webcam</span>
-              <span>Nothing to set up. Allow camera access the first time.</span>
-              <span class="info-sub">iPhone (Camo)</span>
-              <span>Install <b>Camo</b> on the iPhone and <b>Camo Studio</b> on this laptop, open Camo on the phone, and connect by USB or the same Wi-Fi. It shows up as <b>Camo</b>. <a href="https://reincubate.com/camo/" target="_blank" rel="noopener noreferrer">Get Camo</a></span>
-              <span class="info-sub">Android (Phone Link)</span>
-              <span>Link the phone with <b>Phone Link</b> on Windows 11, then turn on <b>Use as a connected camera</b> in Windows Settings → Bluetooth &amp; devices → Mobile devices. It usually shows up as <b>Windows Virtual Camera</b>.</span>
-              <span class="info-sub">Then</span>
-              <span>Hold the card in the frame and click <b>Capture</b>. Claude reads it (about 1–2¢), and you choose what to fill in. <b>Choose photo…</b> works with a saved picture.</span>
-            </span>
-          </span>
-          <button type="button" id="btn-li-pdf">Fill from LinkedIn PDF</button>
-          <span class="info">
-            <button type="button" class="info-btn" aria-label="How to get a LinkedIn profile PDF" aria-describedby="li-info"><i data-icon="info"></i></button>
-            <span class="info-pop" id="li-info" role="tooltip">
-              <b>Fill this profile from LinkedIn</b>
-              <span>1. On their LinkedIn profile, click <b>More</b> (the <b>⋯</b> next to <b>Message</b>) → <b>Save to PDF</b>.</span>
-              <span>2. Click <b>Fill from LinkedIn PDF</b> and pick the downloaded file.</span>
-              <span>3. Choose what to fill in, then click <b>Save</b>.</span>
-              <a href="https://www.linkedin.com/help/linkedin/answer/a541960/save-a-profile-as-a-pdf?lang=en" target="_blank" rel="noopener noreferrer">LinkedIn help: Save a profile as a PDF</a>
-            </span>
-          </span>
-        </div>
+        <button type="button" id="btn-autofill"><span>Autofill</span><i data-icon="chevron-down"></i></button>
         <input type="file" id="li-file" accept=".pdf,application/pdf" hidden>
       </div>
       <div class="grid">
-        <label>First name *<input name="firstName" required></label>
+        <label>First name<input name="firstName" required></label>
         <label>Last name<input name="lastName"></label>
-        <label class="prospect-only"><span>Where you met <small class="muted">— if you have</small></span>
+        <label class="prospect-only">Where you met
           <input name="metAt" placeholder="ANS career fair, LinkedIn, their talk…">
         </label>
-        <label class="prospect-only"><span>Contact date <small class="muted">— if you met</small></span><input name="metDate" type="date"></label>
-        <label class="prospect-only"><span>Contact by <small class="muted">— optional</small></span><input name="contactBy" type="date"></label>
+        <label class="prospect-only">Contact date<input name="metDate" type="date"></label>
+        <label class="prospect-only">Contact by<input name="contactBy" type="date"></label>
         <span class="prospect-only" aria-hidden="true"></span>
-        <label class="prospect-only full">Your primary goal with them (your ask)
+        <label class="prospect-only full">Your ask
           <textarea name="ask" rows="2" placeholder="Learn how they got into detector R&D and whether their group takes summer interns"></textarea>
         </label>
         <div class="full repeat-group">
@@ -108,7 +76,7 @@
           <label>University<input name="university" placeholder="University of Tennessee, Knoxville"></label>
           <label>Major<input name="major" placeholder="Nuclear Engineering"></label>
           <div class="full repeat-group">
-            <div class="group-label">Student organizations <small class="muted">— leave position blank if they're a member</small></div>
+            <div class="group-label">Student organizations</div>
             <div id="orgs-rows" class="repeat"></div>
           </div>
         </div>
@@ -196,7 +164,7 @@
     <form id="form-log" method="dialog">
       <h2 id="log-title">Log touchpoint</h2>
       <div class="grid">
-        <label>What was it? *
+        <label>What was it?
           <input name="type" list="touch-types" required placeholder="Coffee chat">
         </label>
         <label>Date<input name="date" type="date" required></label>
@@ -205,7 +173,6 @@
         </label>
         <label class="check full"><input type="checkbox" name="toProfile"> Also add these notes to their profile notes</label>
       </div>
-      <p class="muted small">Touchpoint notes stay on their timeline and are used when suggesting ideas and drafting messages.</p>
       <div class="dlg-actions">
         <span class="spacer"></span>
         <button type="button" data-close>Cancel</button>
@@ -247,12 +214,12 @@
       </div>
 
       <section>
-        <label>Extra context (optional)
+        <label>Extra context
           <input id="ideas-focus" placeholder="e.g. they just got promoted · I'm in Seattle next month · want advice on PM internships">
         </label>
         <div class="row-btns">
           <button id="btn-gen-ideas" class="primary">Suggest ideas</button>
-          <button id="btn-copy-ideas-prompt">Copy prompt</button>
+          <button id="btn-copy-ideas-prompt" class="ghost" title="Copy the prompt to paste into claude.ai">Copy prompt</button>
           <span id="ideas-status" class="muted"></span>
         </div>
         <div id="ideas-list" class="ideas-list"></div>
@@ -262,7 +229,7 @@
         <div id="options-box" class="options-box" hidden>
           <div class="row-btns">
             <button id="btn-find-options">Find real options</button>
-            <button id="btn-copy-options-prompt">Copy prompt</button>
+            <button id="btn-copy-options-prompt" class="ghost" title="Copy the prompt to paste into claude.ai">Copy prompt</button>
             <span id="options-status" class="muted"></span>
           </div>
           <div id="options-list" class="options-list"></div>
@@ -277,7 +244,7 @@
             <option value="casual">Casual</option>
           </select>
           <button id="btn-draft" class="primary">Draft message</button>
-          <button id="btn-copy-draft-prompt">Copy prompt</button>
+          <button id="btn-copy-draft-prompt" class="ghost" title="Copy the prompt to paste into claude.ai">Copy prompt</button>
           <span id="draft-status" class="muted"></span>
         </div>
         <details id="draft-examples" class="examples">
@@ -288,8 +255,8 @@
           <input id="draft-subject" placeholder="Subject">
           <textarea id="draft-body" rows="8"></textarea>
           <div class="row-btns">
-            <button id="btn-copy-draft">Copy message</button>
-            <button id="btn-log-sent" class="primary">Sent — log touchpoint</button>
+            <button id="btn-copy-draft">Copy</button>
+            <button id="btn-log-sent" class="primary">Log as sent</button>
           </div>
         </div>
       </section>
@@ -310,7 +277,19 @@
   <dialog id="dlg-cam" class="wide">
     <div class="cam-head">
       <h2>Scan business card</h2>
-      <label class="cam-pick">Camera<select id="cam-select" aria-label="Camera"></select></label>
+      <div class="cam-tools">
+        <label class="cam-pick">Camera<select id="cam-select" aria-label="Camera"></select></label>
+        <span class="info">
+          <button type="button" class="info-btn" aria-label="Camera setup help" aria-describedby="card-info"><i data-icon="info"></i></button>
+          <span class="info-pop" id="card-info" role="tooltip">
+            <span>Works with your laptop webcam, an iPhone or an Android phone. Your choice is remembered.</span>
+            <span class="info-sub">iPhone</span>
+            <span>Install <b>Camo</b> on the phone and <b>Camo Studio</b> on this laptop, then connect by USB or Wi-Fi. It shows up as Camo. <a href="https://reincubate.com/camo/" target="_blank" rel="noopener noreferrer">Get Camo</a></span>
+            <span class="info-sub">Android</span>
+            <span>Link the phone with <b>Phone Link</b>, then turn on <b>Use as a connected camera</b> in Settings → Bluetooth &amp; devices → Mobile devices. It shows up as Windows Virtual Camera.</span>
+          </span>
+        </span>
+      </div>
     </div>
     <div class="cam-stage">
       <video id="cam-video" autoplay playsinline muted></video>
@@ -334,7 +313,7 @@
   <dialog id="dlg-li" class="wide">
     <form id="form-li" method="dialog">
       <h2 id="li-title">From LinkedIn PDF</h2>
-      <p class="muted small">Pick what to fill in. Fields that already have something are unticked so nothing is overwritten by accident. Nothing is saved until you click Save on the profile.</p>
+      <p class="muted small">Fields that already have something start unticked. Nothing is saved until you click Save on the profile.</p>
       <div id="li-fields" class="li-fields"></div>
       <div class="dlg-actions">
         <span class="spacer"></span>
@@ -348,7 +327,7 @@
   <dialog id="dlg-settings">
     <form id="form-settings" method="dialog">
       <h2>Settings</h2>
-      <h3>About you <small class="muted">— used to personalize ideas and drafts</small></h3>
+      <h3>About you</h3>
       <div class="grid">
         <label>Your name<input name="name"></label>
         <label>Your location<input name="location" placeholder="Knoxville, TN"></label>
@@ -361,20 +340,20 @@
           <label>University<input name="university" placeholder="University of Tennessee, Knoxville"></label>
           <label>Major<input name="major" placeholder="Nuclear Engineering"></label>
           <div class="full repeat-group">
-            <div class="group-label">Your student organizations <small class="muted">— leave position blank if you're a member</small></div>
+            <div class="group-label">Your student organizations</div>
             <div id="my-orgs-rows" class="repeat"></div>
           </div>
         </div>
         <label class="full">Your interests<input name="interests" placeholder="volleyball, ML, startups"></label>
-        <label class="full"><span>Current goal <small class="muted">— used by "Sort: Goal relevance"</small></span>
+        <label class="full">Current goal
           <input name="goal" maxlength="200" placeholder="Summer 2027 internship in nuclear detection">
         </label>
         <label class="full">Anything the AI should know
           <textarea name="bio" rows="2" placeholder="Graduating May 2028, prefer meeting in person, trying to get more involved in research…"></textarea>
         </label>
       </div>
-      <h3>Resume <small class="muted">— lets drafts mention relevant experience</small></h3>
-      <p class="muted small">Upload a PDF or .txt and its text appears below, where you can trim it. It's used for professional and peer contacts only, never for friends, and a draft mentions at most one relevant item.</p>
+      <h3>Resume</h3>
+      <p class="muted small">Used for professional and peer contacts only. A draft mentions at most one relevant item.</p>
       <div class="resume-row">
         <button type="button" id="btn-resume-upload">Upload resume…</button>
         <input type="file" id="resume-file" accept=".pdf,.txt,.md,application/pdf,text/plain" hidden>
@@ -386,8 +365,8 @@
           <textarea name="resume" rows="6" placeholder="Paste your resume here, or upload it above."></textarea>
         </label>
       </div>
-      <h3>Writing examples <small class="muted">— default style for drafts in each tone</small></h3>
-      <p class="muted small">Paste one or more messages you've actually sent. Drafts will match their voice, length, and formatting, not their content. Separate multiple examples with a line containing <code>---</code>.</p>
+      <h3>Writing examples</h3>
+      <p class="muted small">Messages you've actually sent. Drafts copy their voice and length, not their content. Separate examples with a <code>---</code> line.</p>
       <div class="grid">
         <label class="full">Friendly
           <textarea name="exFriendly" rows="4" placeholder="Hey Jake! Great seeing you at the career fair…"></textarea>
@@ -412,7 +391,7 @@
           </select>
         </label>
       </div>
-      <p class="muted small">Your key is stored only in this browser (localStorage) and sent only to api.anthropic.com. It is never included in exports. Get one at console.anthropic.com. Without a key, use the "Copy prompt" buttons and paste into claude.ai.</p>
+      <p class="muted small">Stored only in this browser, sent only to api.anthropic.com, never exported. Get a key at console.anthropic.com, or skip it and use Copy prompt with claude.ai.</p>
       <div class="dlg-actions">
         <span class="spacer"></span>
         <button type="button" data-close>Cancel</button>
