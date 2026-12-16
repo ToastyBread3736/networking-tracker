@@ -41,6 +41,108 @@
     dlg.addEventListener('click', e => { if (downOutside && outside(e)) dlg.close(); downOutside = false; });
   }
 
+  // ---------- popups keep their scrolling to themselves ----------
+  // Every popup is a native <dialog>, so this is done once for all of them:
+  // 1. CSS overscroll-behavior: contain on every scroll area inside a popup (no scroll chaining).
+  // 2. While any popup is open, the page behind is locked (html overflow: hidden; scrollbar-gutter: stable keeps
+  //    the layout from shifting). On iOS Safari, overflow: hidden alone doesn't stop touch scrolling, so a
+  //    touchmove guard blocks any drag that isn't inside something in the popup that can scroll. The lock is
+  //    counted from the open dialogs, so stacked popups only unlock when the last one closes, and the page is put
+  //    back exactly where it was.
+  // 3. Wheel/trackpad at a popup's top or bottom edge: a small rubber band (desktop browsers mostly lack one).
+  //    Touch keeps the browser's own bounce, which overscroll-behavior: contain leaves in place.
+  const html = document.documentElement;
+  let lockedY = null;
+  function syncScrollLock() {
+    const open = document.querySelectorAll('dialog[open]').length > 0;
+    if (open && lockedY === null) {
+      lockedY = window.scrollY;
+      html.classList.add('scroll-locked');
+    } else if (!open && lockedY !== null) {
+      const y = lockedY;
+      lockedY = null;
+      html.classList.remove('scroll-locked');
+      if (window.scrollY !== y) window.scrollTo({ top: y, behavior: 'instant' });
+    }
+  }
+  // Nearest element between `el` and `stop` (inclusive) that can actually scroll vertically.
+  function scrollableUpTo(el, stop) {
+    for (let n = el; n && n !== stop.parentElement; n = n.parentElement) {
+      if (n.nodeType !== 1) continue;
+      const oy = getComputedStyle(n).overflowY;
+      if ((oy === 'auto' || oy === 'scroll' || n.tagName === 'TEXTAREA') && n.scrollHeight > n.clientHeight + 1) return n;
+    }
+    return null;
+  }
+  document.addEventListener('touchmove', e => {
+    if (lockedY === null) return;
+    const top = [...document.querySelectorAll('dialog[open]')].pop();
+    if (!top || !top.contains(e.target)) { e.preventDefault(); return; }
+    // The backdrop belongs to the <dialog> element too, so a drag on it has the dialog as its target: check where.
+    const t = e.touches[0], r = top.getBoundingClientRect();
+    const onBackdrop = e.target === top && t && (t.clientX < r.left || t.clientX > r.right || t.clientY < r.top || t.clientY > r.bottom);
+    if (onBackdrop || !scrollableUpTo(e.target, top)) e.preventDefault();
+  }, { passive: false });
+
+  // Rubber band: past the edge, the content moves with growing resistance (it can never pass MAX px), then
+  // springs back once the wheel goes quiet. A new wheel event picks up from wherever the spring is, so it's
+  // interruptible. With reduced motion it's a hard stop.
+  function rubberBand(box) {
+    const MAX = 56, K = 220;                 // max stretch (px), and how quickly resistance builds
+    const STIFF = 320, DAMP = 32;            // spring back: close to critically damped, so no wobble
+    let pull = 0, offset = 0, vel = 0, raf = 0, quiet = 0, last = 0;
+    const stretch = p => Math.sign(p) * MAX * (1 - 1 / (1 + Math.abs(p) / K));
+    const unstretch = o => Math.sign(o) * K * (1 / (1 - Math.min(Math.abs(o), MAX - 0.01) / MAX) - 1);
+    // The offset only applies while stretched, so at rest nothing is translated (a translate, even 0, would change
+    // how the fixed-position menus inside are placed).
+    const draw = () => {
+      box.style.setProperty('--overscroll', offset.toFixed(2) + 'px');
+      box.classList.toggle('overscrolling', offset !== 0);
+    };
+    function springBack() {
+      cancelAnimationFrame(raf);
+      last = performance.now();
+      const step = now => {
+        const dt = Math.min(0.032, (now - last) / 1000);
+        last = now;
+        vel += (-STIFF * offset - DAMP * vel) * dt;
+        offset += vel * dt;
+        if (Math.abs(offset) < 0.1 && Math.abs(vel) < 1) { offset = 0; vel = 0; draw(); return; }
+        draw();
+        raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+    }
+    box.addEventListener('wheel', e => {
+      if (e.ctrlKey) return; // pinch-zoom on a trackpad
+      const dlg = box.closest('dialog');
+      if (e.target === dlg) { // over the backdrop: nothing to scroll there
+        const r = dlg.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { e.preventDefault(); return; }
+      }
+      // Something scrollable inside (a textarea, the timeline, a menu) handles its own wheel; contain stops the chain.
+      const inner = scrollableUpTo(e.target, box);
+      if (inner && inner !== box) return;
+      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? box.clientHeight : 1);
+      const atTop = box.scrollTop <= 0;
+      const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 1;
+      if (offset !== 0 && pull === 0) pull = unstretch(offset); // caught mid-spring: continue from here
+      if (pull > 0) pull = Math.max(0, pull - dy);
+      else if (pull < 0) pull = Math.min(0, pull - dy);
+      else if (dy < 0 && atTop) pull = -dy;
+      else if (dy > 0 && atBottom) pull = -dy;
+      else return; // normal scrolling inside the popup
+      e.preventDefault();
+      if (!motionOK()) { pull = 0; return; } // reduced motion: hard stop at the edge
+      cancelAnimationFrame(raf);
+      vel = 0;
+      offset = stretch(pull);
+      draw();
+      clearTimeout(quiet);
+      quiet = setTimeout(() => { pull = 0; springBack(); }, 90);
+    }, { passive: false });
+  }
+
   // ---------- motion ----------
   // Frequency rule: things done all the time (typing, filtering, sorting, switching tabs, opening menus) are instant.
   // Less frequent changes to the data (add, delete, log, move, import, undo) animate the rows into place with a View
@@ -1577,6 +1679,10 @@
   // ---------- wiring ----------
   document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
   document.querySelectorAll('dialog').forEach(closeOnClickOutside);
+  document.querySelectorAll('dialog').forEach(d => {
+    new MutationObserver(syncScrollLock).observe(d, { attributes: true, attributeFilter: ['open'] });
+    rubberBand(d.classList.contains('cmd') ? d.querySelector('.cmd-list') : d); // the command menu scrolls its list, not itself
+  });
   $('#btn-add').addEventListener('click', () => openPerson(null, { prospect: view.tab === 'potential' }));
   $('#search').addEventListener('input', e => { view.query = e.target.value; render(); });
   $('#filter').addEventListener('change', e => { view.filter = e.target.value; render(); });

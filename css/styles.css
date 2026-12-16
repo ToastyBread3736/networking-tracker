@@ -146,6 +146,17 @@
    Base
    ===================================================================================================== */
 * { box-sizing: border-box; }
+/* The page's scrollbar space is always reserved, so locking scroll behind a popup doesn't shift the layout. */
+html { scrollbar-gutter: stable; }
+html.scroll-locked { overflow: hidden; }
+/* Scrolling inside a popup never chains to the page behind it. Only the popup's own scroller gets this: inner
+   scrollers (textareas, the timeline) should hand off to the popup, and Chrome applies "contain" even to an inner
+   box with nothing to scroll, which would freeze the popup while the pointer is over an empty textarea. */
+dialog, .cmd-list { overscroll-behavior: contain; }
+dialog { overflow-y: auto; }
+dialog.cmd { overflow: hidden; }
+/* Rubber band at a popup's edges: the content (not the window) moves by --overscroll, set from JS. */
+dialog.overscrolling:not(.cmd) > :not(.combo-menu):not(.cal):not(.action-menu), .cmd-list.overscrolling > * { translate: 0 var(--overscroll, 0px); }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); }
 h1, h2, h3 { margin: 0; font-weight: var(--weight-semibold); line-height: var(--leading-tight); }
@@ -379,7 +390,7 @@ label.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--ac
 .touches { margin-top: var(--space-8); }
 .touches-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
 .touches-head h3 { margin: 0; }
-.timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-0-5); max-height: 260px; overflow-y: auto; }
+.timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-0-5); max-height: 260px; overflow-y: auto; overflow-x: hidden; } /* the x buttons' larger hit boxes mustn't add a sideways scrollbar */
 .timeline li { display: grid; grid-template-columns: 72px 1fr auto; gap: var(--space-0-5) var(--space-3); padding: var(--space-1-5) var(--space-1); border-radius: var(--radius-sm); font-size: var(--text-sm); align-items: center; }
 .timeline li:hover { background: var(--hover); }
 .timeline .d { color: var(--text-2); font-variant-numeric: tabular-nums; }
