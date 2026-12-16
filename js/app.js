@@ -35,7 +35,7 @@
     if (action) t.append(h('button', { onclick: () => { action.fn(); t.hidden = true; } }, action.label));
     t.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (t.hidden = true), action ? 6000 : 2500);
+    toastTimer = setTimeout(() => (t.hidden = true), action ? action.ms || 6000 : 2500);
   }
 
   async function copy(text) {
@@ -53,22 +53,33 @@
     statusEl.classList.remove('error');
     if (busy) statusEl.append(h('span', { class: 'spinner' }), msg);
   }
+  // Placeholder shapes shown while the AI works, laid out like the real result so nothing jumps when it arrives.
+  const sk = (w, cls = '') => h('span', { class: ('sk ' + cls).trim(), style: 'width:' + w });
+  const skeletonIdeas = n => Array.from({ length: n }, (_, i) => h('div', { class: 'idea is-loading', 'aria-hidden': 'true' },
+    sk(['62%', '48%', '70%', '55%', '66%'][i % 5]), sk('84px', 'sk-meta'), sk('92%', 'sk-full'), sk('40%', 'sk-full sk-small')));
+  const skeletonOptions = n => Array.from({ length: n }, (_, i) => h('div', { class: 'option is-loading', 'aria-hidden': 'true' },
+    sk(['46%', '58%', '40%'][i % 3]), sk('56px', 'sk-link'), sk('64%', 'sk-small')));
+  const skeletonDraft = () => h('div', { class: 'draft-skeleton', 'aria-hidden': 'true' },
+    sk('100%'), sk('96%'), sk('88%'), sk('93%'), sk('52%'));
+
   function showError(statusEl, err) {
     statusEl.replaceChildren(err.message || String(err));
     statusEl.classList.add('error');
   }
 
   // ---------- list ----------
+  // Search is forgiving: case, accents ("jose" finds "José"), extra spaces, and phone punctuation don't matter.
+  const fold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   function matches(p, q) {
     if (!q) return true;
-    if (q.startsWith('#')) return p.tags.some(t => t.startsWith(q.slice(1)));
-    const hay = [fullName(p), ...p.jobs.flatMap(j => [j.title, j.company]), ...S.studentOrgs(p).flatMap(o => [o.name, o.role]), S.studyLabel(p, ' '), p.student ? 'student' : '', p.location, p.relationship, p.interests, p.notes, p.metAt, p.ask, p.email, p.phone, ...p.tags, ...p.history.flatMap(x => [x.type, x.note])]
-      .join(' ').toLowerCase();
+    if (q.startsWith('#')) return p.tags.some(t => fold(t).startsWith(q.slice(1).trim()));
+    const hay = fold([fullName(p), ...p.jobs.flatMap(j => [j.title, j.company]), ...S.studentOrgs(p).flatMap(o => [o.name, o.role]), S.studyLabel(p, ' '), p.student ? 'student' : '', p.location, p.relationship, p.interests, p.notes, p.metAt, p.ask, p.email, p.phone, (p.phone || '').replace(/\D/g, ''), ...p.tags, ...p.history.flatMap(x => [x.type, x.note])]
+      .join(' '));
     return q.split(/\s+/).every(w => hay.includes(w));
   }
 
   function visible() {
-    const q = view.query.trim().toLowerCase();
+    const q = fold(view.query.trim());
     let list = people.filter(p => inTab(p) && matches(p, q));
     if (view.tab === 'network') { // due dates and Build/Maintain don't apply to potential connections
       if (view.filter === 'overdue') list = list.filter(p => S.dueInfo(p).days < 0);
@@ -106,6 +117,7 @@
   // In the goal sort, a score badge sits next to the name and the reason replaces the job line (roles stay in its tooltip).
   function goalBadge(p) {
     if (view.sort !== 'goal' || !goalView.goal) return null;
+    if (rankingIds.has(p.id)) return h('span', { class: 'goal-score sk-chip', 'aria-label': 'Ranking…' });
     const g = goalView.scores.get(p.id);
     if (!g) return h('span', { class: 'goal-score', title: 'Not ranked for this goal yet' }, '–');
     const tier = g.score >= 70 ? 'high' : g.score >= 40 ? 'mid' : '';
@@ -200,6 +212,7 @@
   // ---------- goal relevance ----------
   let goalView = { goal: '', scores: new Map() };
   let ranking = false;
+  let rankingIds = new Set(); // people being ranked right now (their score shows a placeholder)
   let rankMsg = null; // { text, error }
 
   // Saved scores that still apply: same goal, and the person's profile hasn't changed since they were scored.
@@ -245,8 +258,9 @@
     const todo = which === 'all' ? tabPeople : tabPeople.filter(p => !goalView.scores.has(p.id));
     if (!todo.length) return;
     ranking = true;
+    rankingIds = new Set(todo.map(p => p.id));
     rankMsg = { text: `Ranking ${todo.length} ${todo.length === 1 ? 'person' : 'people'}…` };
-    renderGoalBar();
+    render();
     try {
       const res = await NT.ai.rankByGoal(todo, me, (done, total) => {
         if (total > done && done > 0) { rankMsg = { text: `Ranking… ${done} of ${total}` }; renderGoalBar(); }
@@ -264,6 +278,7 @@
       rankMsg = { text: err.message || String(err), error: true };
     }
     ranking = false;
+    rankingIds = new Set();
     render();
   }
 
@@ -1122,10 +1137,13 @@
     const btn = $('#btn-find-options'), st = $('#options-status');
     const key = ideaKey(idea);
     setBusy(btn, st, true, 'Searching the web… (10–30 seconds)');
+    const box = $('#options-list');
+    box.replaceChildren(...skeletonOptions(3));
+    box.setAttribute('aria-busy', 'true');
     try {
       const out = await NT.ai.findOptions(p, S.getSettings(), currentMode(), idea, $('#ideas-focus').value.trim());
       setBusy(btn, st, false);
-      if (!chosenIdea() || ideaKey(chosenIdea()) !== key) return; // idea changed while searching
+      if (!chosenIdea() || ideaKey(chosenIdea()) !== key) { renderOptions(); return; } // idea changed while searching
       ideasState.options = (out.options || []).filter(o => o && o.name).slice(0, 4);
       ideasState.note = out.note || '';
       ideasState.option = null;
@@ -1141,8 +1159,11 @@
         ? `Click one to use it in your draft. Check the link before you invite anyone. (${ran})`
         : `Nothing turned up (${ran}${problems ? `; ${problems}` : ''}). Try again, or open the browser console (F12) for details.`;
     } catch (err) {
+      renderOptions();
       setBusy(btn, st, false);
       showError(st, err);
+    } finally {
+      box.removeAttribute('aria-busy');
     }
   });
 
@@ -1174,6 +1195,9 @@
     const p = byId(ideasState.id);
     const btn = $('#btn-gen-ideas'), st = $('#ideas-status');
     setBusy(btn, st, true, 'Thinking of ideas…');
+    const list = $('#ideas-list');
+    list.replaceChildren(...skeletonIdeas(5));
+    list.setAttribute('aria-busy', 'true');
     try {
       ideasState.ideas = await NT.ai.suggestIdeas(p, S.getSettings(), currentMode(), $('#ideas-focus').value.trim(), ideasState.seen);
       ideasState.seen.push(...ideasState.ideas.map(i => i.title));
@@ -1184,8 +1208,11 @@
       btn.textContent = 'New ideas';
       st.textContent = 'Pick one, then draft a message.';
     } catch (err) {
+      renderIdeas(); // put back what was there
       setBusy(btn, st, false);
       showError(st, err);
+    } finally {
+      list.removeAttribute('aria-busy');
     }
   });
 
@@ -1206,17 +1233,23 @@
     const idea = needIdea(st);
     if (!idea) return;
     setBusy(btn, st, true, 'Drafting…');
+    const out = $('#draft-out'), wasHidden = out.hidden, skel = skeletonDraft();
+    out.before(skel);
+    out.hidden = true;
     try {
-      const out = await NT.ai.draftMessage(p, S.getSettings(), currentMode(), NT.prompts.ideaWithOption(idea, selectedOption()), $('#draft-tone').value, currentExamples().text);
-      $('#draft-subject').value = out.subject || '';
-      $('#draft-subject').hidden = !out.subject;
-      $('#draft-body').value = out.body || '';
+      const res = await NT.ai.draftMessage(p, S.getSettings(), currentMode(), NT.prompts.ideaWithOption(idea, selectedOption()), $('#draft-tone').value, currentExamples().text);
+      $('#draft-subject').value = res.subject || '';
+      $('#draft-subject').hidden = !res.subject;
+      $('#draft-body').value = res.body || '';
       $('#draft-out').hidden = false;
       setBusy(btn, st, false);
       st.textContent = 'Edit as needed, then copy and send.';
     } catch (err) {
+      out.hidden = wasHidden;
       setBusy(btn, st, false);
       showError(st, err);
+    } finally {
+      skel.remove();
     }
   });
 
@@ -1282,6 +1315,18 @@
         .catch(err => { pdfjsPromise = null; throw err; });
     }
     return pdfjsPromise;
+  }
+
+  // Warm the browser cache when the pointer or focus reaches a PDF action, so reading starts sooner.
+  let pdfPrefetched = false;
+  function prefetchPdfJs() {
+    if (pdfPrefetched || pdfjsPromise) return;
+    pdfPrefetched = true;
+    for (const f of ['pdf.min.js', 'pdf.worker.min.js']) document.head.append(h('link', { rel: 'prefetch', href: PDFJS + f, as: 'script' }));
+  }
+  for (const id of ['#btn-autofill', '#btn-resume-upload']) {
+    $(id).addEventListener('pointerenter', prefetchPdfJs, { once: true });
+    $(id).addEventListener('focus', prefetchPdfJs, { once: true });
   }
 
   async function pdfText(file) {
@@ -1384,6 +1429,7 @@
   function finishImport(replace) {
     if (!pendingImport) return;
     const incoming = pendingImport.people;
+    const before = { people, settings: S.getSettings() };
     if (replace) people = incoming;
     else {
       const map = new Map(people.map(p => [p.id, p]));
@@ -1395,7 +1441,11 @@
     if (pendingImport.me && !s.name) S.saveSettings({ ...s, ...pendingImport.me, apiKey: s.apiKey, model: s.model });
     persist();
     dlgImport.close();
-    toast(`Imported ${incoming.length} people`);
+    toast(replace ? `Replaced everyone with ${incoming.length} imported people` : `Imported ${incoming.length} people`, {
+      label: 'Undo',
+      ms: 10000,
+      fn: () => { people = before.people; S.saveSettings(before.settings); persist(); },
+    });
     pendingImport = null;
   }
   $('#btn-import-merge').addEventListener('click', () => finishImport(false));

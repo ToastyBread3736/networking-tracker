@@ -10,6 +10,8 @@
   --surface: #ffffff;            /* dialogs, popovers, inputs */
   --surface-sunken: #f5f4f1;     /* tracks, code, quiet wells */
   --surface-hover: #f1f0ed;      /* solid hover for buttons on white */
+  --skeleton: #efeee9;           /* loading placeholders */
+  --skeleton-shine: #f8f7f4;
   --media-bg: #1d1c1a;           /* behind the camera preview */
   --media-text: rgb(255 255 255 / .75);
   --media-guide: rgb(255 255 255 / .6);
@@ -355,6 +357,26 @@ label.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--ac
 
 .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; vertical-align: -2px; margin-right: var(--space-1-5); }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* skeleton placeholders: same layout as the content they stand in for */
+.sk {
+  display: block; height: 12px; margin: 5px 0; border-radius: var(--radius-xs);
+  background: linear-gradient(90deg, var(--skeleton) 35%, var(--skeleton-shine) 50%, var(--skeleton) 65%);
+  background-size: 300% 100%; animation: shimmer 1.6s var(--ease-in-out) infinite;
+}
+.sk-small { height: 10px; }
+.sk-full { grid-column: 1 / -1; }
+.sk-meta { justify-self: end; height: 10px; }
+.sk-link { grid-column: 2; grid-row: 1; justify-self: end; height: 10px; }
+.idea.is-loading, .option.is-loading { pointer-events: none; background: var(--surface); }
+.option.is-loading .sk-small { grid-column: 1; }
+.draft-skeleton { display: flex; flex-direction: column; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
+.goal-score.sk-chip {
+  height: 18px; vertical-align: -4px; color: transparent;
+  background: linear-gradient(90deg, var(--skeleton) 35%, var(--skeleton-shine) 50%, var(--skeleton) 65%);
+  background-size: 300% 100%; animation: shimmer 1.6s var(--ease-in-out) infinite;
+}
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 .error { color: var(--red); }
 
 .toast {

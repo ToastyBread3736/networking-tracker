@@ -63,14 +63,37 @@
 
   // ---------- normalization (used for saves and imports) ----------
   const str = (v, max = 2000) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  // Accept messy input, store it clean (Postel's law): stray spaces, mailto:, "Name <email>", bare LinkedIn paths,
+  // US numbers in any format. Anything that doesn't fit a known shape is kept as typed.
+  const line = (v, max) => str(typeof v === 'string' ? v.replace(/\s+/g, ' ') : v, max);
+  function cleanEmail(v) {
+    let s = str(v, 200);
+    const angle = s.match(/<([^<>]+@[^<>]+)>/);
+    if (angle) s = angle[1];
+    return s.replace(/^mailto:/i, '').replace(/\s+/g, '').toLowerCase();
+  }
+  function cleanPhone(v) {
+    const s = line(v, 40);
+    if (/[a-z]/i.test(s)) return s; // extensions like "x204", or a note: keep as typed
+    const d = s.replace(/\D/g, '');
+    const us = d.length === 10 && !s.startsWith('+') ? d : d.length === 11 && d[0] === '1' ? d.slice(1) : '';
+    return us ? `(${us.slice(0, 3)}) ${us.slice(3, 6)}-${us.slice(6)}` : s;
+  }
+  function cleanLinkedIn(v) {
+    let s = str(v, 300).replace(/\s+/g, '');
+    if (!s) return '';
+    if (/^(in|company|pub)\/[^/]/i.test(s)) s = 'linkedin.com/' + s;
+    if (/^([a-z]{2,3}\.)?linkedin\.com\//i.test(s)) s = 'https://' + s;
+    return s.replace(/^http:\/\//i, 'https://');
+  }
 
   function normalize(raw) {
     if (!raw || typeof raw !== 'object') return null;
-    const firstName = str(raw.firstName, 100);
+    const firstName = line(raw.firstName, 100);
     if (!firstName) return null;
     let tags = raw.tags;
-    if (typeof tags === 'string') tags = tags.split(',');
-    tags = Array.isArray(tags) ? [...new Set(tags.map(t => str(t, 40).toLowerCase()).filter(Boolean))] : [];
+    if (typeof tags === 'string') tags = tags.split(/[,;]/);
+    tags = Array.isArray(tags) ? [...new Set(tags.map(t => line(typeof t === 'string' ? t.replace(/^\s*#+/, '') : t, 40).toLowerCase()).filter(Boolean))] : [];
     // Potential connections (the Potential tab) are level 0 and have no touchpoint schedule yet.
     const prospect = raw.prospect === true;
     const level = prospect ? 0 : Math.min(5, Math.max(1, parseInt(raw.level, 10) || 3));
@@ -108,16 +131,16 @@
     return {
       id: str(raw.id, 100) || uid(),
       firstName,
-      lastName: str(raw.lastName, 100),
+      lastName: line(raw.lastName, 100),
       jobs,
       student,
       university,
       major,
       orgs,
-      location: str(raw.location, 150),
-      email: str(raw.email, 200),
-      phone: str(raw.phone, 40),
-      linkedin: str(raw.linkedin, 300),
+      location: line(raw.location, 150),
+      email: cleanEmail(raw.email),
+      phone: cleanPhone(raw.phone),
+      linkedin: cleanLinkedIn(raw.linkedin),
       tags,
       prospect,
       metAt: str(raw.metAt, 200),   // where you met (potential connections)
@@ -125,7 +148,7 @@
       contactBy,                     // optional: reach out to them by this date
       ask: str(raw.ask, 1000),       // what you want from the connection
       level,
-      relationship: str(raw.relationship, 80),
+      relationship: line(raw.relationship, 80),
       mode: raw.mode === 'maintain' ? 'maintain' : 'build',
       lastTouch,
       frequencyDays: freq,
@@ -183,7 +206,7 @@
 
   // Accepts our export format or a bare array of people.
   function parseImport(text) {
-    const data = JSON.parse(text);
+    const data = JSON.parse(text.replace(/^﻿/, '')); // tolerate a byte-order mark from some editors
     const list = Array.isArray(data) ? data : Array.isArray(data.people) ? data.people : null;
     if (!list) throw new Error('No "people" list found in that file.');
     const people = list.map(normalize).filter(Boolean);
