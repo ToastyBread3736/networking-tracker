@@ -146,6 +146,16 @@ h3 { font-size: var(--text-base); color: var(--text); margin: var(--space-8) 0 v
 a { color: var(--accent-text); }
 .icon { display: block; flex: none; }
 
+/* Typography: balanced headings, no orphans in prose, tabular figures wherever numbers update or line up. */
+h1, h2, h3, .empty h2, .ideas-head h2 { text-wrap: balance; }
+p, .idea .d, .idea .w, #ideas-sub, .info-pop span, .options-note { text-wrap: pretty; }
+.toast, #resume-status, #import-summary, #level-hint, .goal-bar, #ideas-status, #options-status, #draft-status { font-variant-numeric: tabular-nums; }
+
+/* Optical alignment: a 24-unit icon has ~3-4px of empty side bearing at 16px, so a leading or trailing icon
+   makes that side look over-padded. Trim the padding on the icon's side so both sides look equal. */
+button:has(> .icon:first-child + span) { padding-left: var(--space-2); }
+button:has(> span + .icon:last-child) { padding-right: var(--space-2); }
+
 /* =====================================================================================================
    Controls
    ===================================================================================================== */
@@ -335,7 +345,7 @@ label.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--ac
 .touches-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
 .touches-head h3 { margin: 0; }
 .timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-0-5); max-height: 260px; overflow-y: auto; }
-.timeline li { display: grid; grid-template-columns: 96px 1fr auto; gap: var(--space-0-5) var(--space-3); padding: var(--space-1-5) var(--space-1); border-radius: var(--radius-sm); font-size: var(--text-sm); align-items: center; }
+.timeline li { display: grid; grid-template-columns: 72px 1fr auto; gap: var(--space-0-5) var(--space-3); padding: var(--space-1-5) var(--space-1); border-radius: var(--radius-sm); font-size: var(--text-sm); align-items: center; }
 .timeline li:hover { background: var(--hover); }
 .timeline .d { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .timeline .t { color: var(--text); font-weight: var(--weight-medium); }

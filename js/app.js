@@ -487,7 +487,7 @@
       .filter(o => Object.values(o).some(Boolean));
   }
   for (const cfg of Object.values(REPEAT)) {
-    cfg.addBtn = h('button', { type: 'button', class: 'add-row', onclick: () => addRow(cfg) }, ico('plus', { size: 14 }), cfg.add);
+    cfg.addBtn = h('button', { type: 'button', class: 'add-row', onclick: () => addRow(cfg) }, ico('plus', { size: 14 }), h('span', {}, cfg.add));
     $(cfg.box).after(cfg.addBtn);
   }
 
