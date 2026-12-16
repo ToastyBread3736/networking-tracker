@@ -206,7 +206,7 @@
 
   // Accepts our export format or a bare array of people.
   function parseImport(text) {
-    const data = JSON.parse(text.replace(/^﻿/, '')); // tolerate a byte-order mark from some editors
+    const data = JSON.parse(text.replace(/^\uFEFF/, '')); // tolerate a byte-order mark from some editors
     const list = Array.isArray(data) ? data : Array.isArray(data.people) ? data.people : null;
     if (!list) throw new Error('No "people" list found in that file.');
     const people = list.map(normalize).filter(Boolean);

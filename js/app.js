@@ -120,7 +120,7 @@
 
   // ---------- list ----------
   // Search is forgiving: case, accents ("jose" finds "José"), extra spaces, and phone punctuation don't matter.
-  const fold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   function matches(p, q) {
     if (!q) return true;
     if (q.startsWith('#')) return p.tags.some(t => fold(t).startsWith(q.slice(1).trim()));
