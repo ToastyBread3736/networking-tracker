@@ -12,7 +12,9 @@
     examples: { friendly: [], professional: [], casual: [] }, // default writing examples per tone, one string each
     resume: '', // plain text, extracted from an uploaded PDF/TXT or pasted
     resumeUpdatedAt: '', // ISO time the resume text last changed
-    apiKey: '', model: 'claude-opus-5-5',
+    apiKey: '',
+    draftModel: 'claude-sonnet-5-5', // ideas and drafts
+    lightModel: 'claude-haiku-5-5', // everything else: goal ranking, business cards, finding real options
   };
   const TONES = ['friendly', 'professional', 'casual'];
   // Before per-example cards, each tone's examples were one string, with examples separated by "---" lines.
@@ -30,6 +32,7 @@
       s.examples[tone] = list.length ? list : splitExamples(s[LEGACY_EXAMPLE_KEYS[tone]]);
       delete s[LEGACY_EXAMPLE_KEYS[tone]];
     }
+    delete s.model; // the old single model choice, replaced by draftModel and lightModel
     return s;
   }
   // A tone's examples as one text block for the prompts (same "---" separation the prompts have always used).
@@ -228,6 +231,12 @@
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(normalizeSettings(s)));
   }
 
+  // Clears the old single `model` setting out of this browser's saved settings (it's ignored either way).
+  try {
+    const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
+    if (raw && typeof raw === 'object' && 'model' in raw) saveSettings(raw);
+  } catch {}
+
   // ---------- goal ranking cache ----------
   // { goal, scores: { [personId]: { score, reason, sig } } }. `sig` is a hash of what was sent for that person,
   // so only new or edited people need ranking again. A different goal makes every score stale.
@@ -246,7 +255,7 @@
 
   // ---------- export / import ----------
   function exportJSON(people) {
-    const { apiKey, model, ...me } = getSettings(); // never export the API key
+    const { apiKey, draftModel, lightModel, ...me } = getSettings(); // never export the API key
     return JSON.stringify({
       app: 'networking-tracker', version: 1,
       exportedAt: new Date().toISOString(),

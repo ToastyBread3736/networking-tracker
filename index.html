@@ -272,18 +272,26 @@
       </div>
 
       <section>
-        <label>Extra context
-          <input id="ideas-focus" placeholder="e.g. they just got promoted · I'm in Seattle next month · want advice on PM internships">
+        <div class="field context-field">
+          <div class="context-head">
+            <label for="ideas-focus">Context: paste their post, a transcript, an article…</label>
+            <button type="button" id="btn-context-clear" class="ghost" hidden>Clear</button>
+            <button type="button" id="btn-context-expand" class="ghost" aria-expanded="false" hidden>Expand</button>
+          </div>
+          <textarea id="ideas-focus" class="context-box" rows="3" aria-describedby="context-count context-warn" placeholder="Or anything worth knowing: they just got promoted, I'm in Seattle next month…"></textarea>
+          <small id="context-count" class="hint num"></small>
+          <small id="context-warn" class="context-warn" role="status" hidden></small>
+        </div>
+        <label class="custom-idea">What do you want to write?
+          <input id="ideas-custom" placeholder="e.g. LinkedIn comment on her post about research commercialization">
         </label>
         <div class="row-btns">
-          <button id="btn-gen-ideas" class="primary">Suggest ideas</button>
+          <span class="muted ideas-ask">Not sure what to send?</span>
+          <button id="btn-gen-ideas">Suggest ideas</button>
           <button id="btn-copy-ideas-prompt" class="ghost" title="Copy the prompt to paste into claude.ai">Copy prompt</button>
           <span id="ideas-status" class="muted"></span>
         </div>
         <div id="ideas-list" class="ideas-list"></div>
-        <label class="custom-idea">Or use your own idea
-          <input id="ideas-custom" placeholder="e.g. invite them to Saturday volleyball">
-        </label>
         <div id="options-box" class="options-box" hidden>
           <div class="row-btns">
             <button id="btn-find-options">Find real options</button>
@@ -302,6 +310,7 @@
             <option value="casual">Casual</option>
           </select>
           <button id="btn-draft" class="primary">Draft message</button>
+          <button id="btn-angles" class="ghost" title="Three short, different takes in one request">Show 3 angles</button>
           <button id="btn-copy-draft-prompt" class="ghost" title="Copy the prompt to paste into claude.ai">Copy prompt</button>
           <span id="draft-status" class="muted"></span>
         </div>
@@ -310,8 +319,18 @@
           <textarea id="draft-examples-text" rows="4" placeholder="Paste example messages just for this draft. If filled in, these replace your default examples from Settings. Separate multiple examples with ---"></textarea>
         </details>
         <div id="draft-out" hidden>
-          <input id="draft-subject" placeholder="Subject">
-          <textarea id="draft-body" rows="8"></textarea>
+          <div id="draft-nav" class="draft-nav" role="group" aria-label="Draft versions">
+            <button type="button" id="btn-draft-prev" class="ghost icon-btn" title="Previous draft" aria-label="Previous draft"><i data-icon="chevron-left"></i></button>
+            <span id="draft-count" aria-live="polite"></span>
+            <button type="button" id="btn-draft-next" class="ghost icon-btn" title="Next draft" aria-label="Next draft"><i data-icon="chevron-right"></i></button>
+            <span id="draft-label" class="muted"></span>
+          </div>
+          <input id="draft-subject" placeholder="Subject" aria-label="Subject">
+          <textarea id="draft-body" rows="8" aria-label="Message"></textarea>
+          <div class="redraft">
+            <input id="draft-feedback" aria-label="Feedback for the redraft (optional)" placeholder="Feedback (optional), e.g. less about the problem, more about researchers">
+            <button type="button" id="btn-redraft">Redraft</button>
+          </div>
           <div class="row-btns">
             <button id="btn-copy-draft">Copy</button>
             <button id="btn-log-sent" class="primary">Log as sent</button>
@@ -486,14 +505,24 @@
               <small id="key-hint" class="hint">Stored only in this browser and sent only to api.anthropic.com. Never exported. Get one at console.anthropic.com, or skip it and use Copy prompt with claude.ai.</small>
             </div>
             <div class="field">
-              <label>Model
-                <select name="model" aria-describedby="model-hint">
+              <label>Drafting model
+                <select name="draftModel" aria-describedby="draft-model-hint">
                   <option value="claude-opus-5-5">Claude Opus 5.5</option>
                   <option value="claude-sonnet-5-5">Claude Sonnet 5.5</option>
                   <option value="claude-haiku-5-5">Claude Haiku 5.5</option>
                 </select>
               </label>
-              <small id="model-hint" class="hint model-hint"></small>
+              <small id="draft-model-hint" class="hint model-hint"></small>
+            </div>
+            <div class="field">
+              <label>Everything else
+                <select name="lightModel" aria-describedby="light-model-hint">
+                  <option value="claude-opus-5-5">Claude Opus 5.5</option>
+                  <option value="claude-sonnet-5-5">Claude Sonnet 5.5</option>
+                  <option value="claude-haiku-5-5">Claude Haiku 5.5</option>
+                </select>
+              </label>
+              <small id="light-model-hint" class="hint model-hint"></small>
             </div>
           </section>
 

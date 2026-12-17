@@ -27,13 +27,25 @@
     additionalProperties: false,
   };
 
-  const DRAFT_SCHEMA = {
+  // One format for a single draft and for "Show 3 angles": a different schema would miss the prompt cache.
+  const DRAFTS_SCHEMA = {
     type: 'object',
     properties: {
-      subject: { type: 'string', description: 'Email subject line, or empty string for non-email channels' },
-      body: { type: 'string' },
+      drafts: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            label: { type: 'string', description: 'The angle in 2 to 5 words, e.g. "Asks about licensing"' },
+            subject: { type: 'string', description: 'Email subject line, or empty string for non-email channels' },
+            body: { type: 'string' },
+          },
+          required: ['label', 'subject', 'body'],
+          additionalProperties: false,
+        },
+      },
     },
-    required: ['subject', 'body'],
+    required: ['drafts'],
     additionalProperties: false,
   };
 
@@ -50,15 +62,16 @@
     return sdkPromise;
   }
 
-  // Sends one Messages API request (model and key come from Settings) and turns SDK errors into readable AIErrors.
-  async function send(params) {
+  // Sends one Messages API request and turns SDK errors into readable AIErrors. The key and model come from Settings:
+  // `task` picks the drafting model ('draft') or the one for everything else ('light').
+  async function send(params, task = 'light') {
     const settings = NT.store.getSettings();
     if (!settings.apiKey) throw new AIError('Add your Claude API key in Settings (⚙), or use "Copy prompt" and paste it into claude.ai.');
 
     const mod = await loadSDK();
     const Anthropic = mod.default || mod.Anthropic;
     const client = new Anthropic({ apiKey: settings.apiKey, dangerouslyAllowBrowser: true });
-    const model = settings.model || 'claude-opus-5-5';
+    const model = task === 'draft' ? settings.draftModel || 'claude-sonnet-5-5' : settings.lightModel || 'claude-haiku-5-5';
     params = { model, max_tokens: 16000, ...params };
 
     let resp;
@@ -98,19 +111,19 @@
     return resp;
   }
 
-  // Checks a key without spending tokens: looking up the chosen model is free and needs a valid key that can use it.
+  // Checks a key without spending tokens: looking up the chosen models is free and needs a valid key that can use them.
   // Resolves { ok: true } or { ok: false, reason }; only a failure to reach the API throws.
-  async function testKey(apiKey, model) {
+  async function testKey(apiKey, models) {
     const mod = await loadSDK();
     const Anthropic = mod.default || mod.Anthropic;
     const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 0 });
     try {
-      await client.models.retrieve(model || 'claude-opus-5-5');
+      for (const model of new Set(models)) await client.models.retrieve(model);
       return { ok: true };
     } catch (err) {
       if (err instanceof Anthropic.AuthenticationError) return { ok: false, reason: 'This key was rejected.' };
-      if (err instanceof Anthropic.PermissionDeniedError) return { ok: false, reason: "This key can't use the selected model." };
-      if (err instanceof Anthropic.NotFoundError) return { ok: false, reason: "The selected model isn't available to this key." };
+      if (err instanceof Anthropic.PermissionDeniedError) return { ok: false, reason: "This key can't use one of the selected models." };
+      if (err instanceof Anthropic.NotFoundError) return { ok: false, reason: "One of the selected models isn't available to this key." };
       if (err instanceof Anthropic.RateLimitError) return { ok: false, reason: 'Rate limited. Try again in a moment.' };
       if (err instanceof Anthropic.APIConnectionError) throw new AIError('Could not reach api.anthropic.com. Check your connection.');
       return { ok: false, reason: err.message || String(err) };
@@ -119,12 +132,13 @@
 
   const textOf = resp => resp.content.filter(b => b.type === 'text').map(b => b.text).join('');
 
-  async function structured(system, user, schema) {
+  async function structured(system, user, schema, { task = 'light', effort = 'low' } = {}) {
     const resp = await send({
       system,
       messages: [{ role: 'user', content: user }],
-      output_config: { effort: 'low', format: { type: 'json_schema', schema } },
-    });
+      output_config: { effort, format: { type: 'json_schema', schema } },
+    }, task);
+    if (task === 'draft') console.info('[AI] tokens used:', resp.usage); // cache_read_input_tokens shows caching at work
     try { return JSON.parse(textOf(resp)); }
     catch { throw new AIError('Got an unexpected response format. Try again.'); }
   }
@@ -254,13 +268,24 @@
   }
 
   async function suggestIdeas(person, me, mode, focus, avoid) {
-    const out = await structured(NT.prompts.PLAYBOOK, NT.prompts.ideasRequest(person, me, mode, focus, avoid), IDEAS_SCHEMA);
+    const out = await structured(NT.prompts.PLAYBOOK, NT.prompts.ideasRequest(person, me, mode, focus, avoid), IDEAS_SCHEMA, { task: 'draft' });
     return out.ideas || [];
   }
 
-  async function draftMessage(person, me, mode, idea, tone, examples) {
-    const system = NT.prompts.PLAYBOOK + '\n\n' + NT.prompts.DRAFT_RULES;
-    return structured(system, NT.prompts.draftRequest(person, me, mode, idea, tone, examples), DRAFT_SCHEMA);
+  // Resolves a list of { label, subject, body }: one draft, or `opts.count` different angles. See draftParts for opts.
+  // The long parts that stay the same between redrafts (rules, then person + resume + context, then examples) each end
+  // with a cache marker, so a redraft within 5 minutes re-reads them at a fraction of the price. What changes every
+  // time (clock, feedback, earlier drafts) comes after the last marker.
+  async function draftMessages(person, me, mode, opts) {
+    const cached = text => ({ type: 'text', text, cache_control: { type: 'ephemeral' } });
+    const { stable, tail } = NT.prompts.draftParts(person, me, mode, opts);
+    const out = await structured(
+      [cached(NT.prompts.PLAYBOOK + '\n\n' + NT.prompts.DRAFT_RULES)],
+      [...stable.map(cached), { type: 'text', text: tail }],
+      DRAFTS_SCHEMA, { task: 'draft', effort: 'medium' });
+    const drafts = (out.drafts || []).filter(d => d && (d.body || '').trim()).slice(0, opts.count || 1);
+    if (!drafts.length) throw new AIError('Got an empty draft. Try again.');
+    return drafts;
   }
 
   // ---------- rank contacts by relevance to the goal ----------
@@ -349,5 +374,5 @@
   }
 
   window.NT = window.NT || {};
-  NT.ai = { suggestIdeas, draftMessage, findOptions, rankByGoal, readBusinessCard, testKey, AIError };
+  NT.ai = { suggestIdeas, draftMessages, findOptions, rankByGoal, readBusinessCard, testKey, AIError };
 })();

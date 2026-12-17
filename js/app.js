@@ -1254,7 +1254,17 @@
   // ---------- ideas & drafts dialog ----------
   const dlgIdeas = $('#dlg-ideas');
   // options: real events/places found by web search for the chosen idea (optionsFor = which idea they belong to).
-  const ideasState = { id: null, ideas: [], selected: null, seen: [], options: [], note: '', option: null, optionsFor: null };
+  const ideasState = { id: null, ideas: [], selected: null, seen: [], options: [], note: '', option: null, optionsFor: null, run: 0 };
+  const DRAFT_BTNS = ['#btn-draft', '#btn-angles', '#btn-redraft'];
+
+  // What you've pasted, typed and drafted for each person, kept until the page is reloaded (never saved to disk).
+  // drafts: [{ label, subject, hasSubject, body, feedback, idea, option, tone, context }]; `at` is the one on screen.
+  const draftSessions = new Map();
+  function draftSession(id) {
+    if (!draftSessions.has(id)) draftSessions.set(id, { context: '', ask: '', feedback: '', drafts: [], at: -1 });
+    return draftSessions.get(id);
+  }
+  const contextText = () => $('#ideas-focus').value.trim();
 
   function currentMode() { return dlgIdeas.querySelector('input[name=ideasMode]:checked').value; }
   function chosenIdea() {
@@ -1274,6 +1284,10 @@
     if (!p) return;
     ideasState.id = id; ideasState.ideas = []; ideasState.selected = null;
     ideasState.seen = []; // ideas shown since opening; cleared each time the dialog opens
+    ideasState.run++; // anything still loading belongs to the previous visit
+    dlgIdeas.querySelectorAll('.draft-skeleton').forEach(el => el.remove());
+    for (const b of ['#btn-gen-ideas', ...DRAFT_BTNS]) $(b).disabled = false;
+    $('#ideas-list').removeAttribute('aria-busy');
     $('#btn-gen-ideas').textContent = 'Suggest ideas';
     $('#ideas-name').textContent = fullName(p);
     const d = S.dueInfo(p);
@@ -1286,16 +1300,17 @@
     // Potential connections get first-contact or follow-up ideas, so there's no Build/Maintain choice.
     $('#ideas-mode').hidden = p.prospect;
     dlgIdeas.querySelector(`input[name=ideasMode][value="${p.prospect ? 'build' : p.mode}"]`).checked = true;
-    $('#ideas-focus').value = '';
-    $('#ideas-custom').value = '';
+    const session = draftSession(id);
+    $('#ideas-focus').value = session.context;
+    $('#ideas-custom').value = session.ask;
+    $('#draft-feedback').value = session.feedback;
+    setContextExpanded(false);
     $('#ideas-list').replaceChildren();
     $('#ideas-status').replaceChildren();
     clearOptions();
-    $('#options-box').hidden = true;
+    updateOptionsBox();
     $('#draft-status').replaceChildren();
-    $('#draft-out').hidden = true;
-    $('#draft-subject').value = '';
-    $('#draft-body').value = '';
+    renderDraft();
     $('#draft-examples-text').value = '';
     $('#draft-examples').open = false;
     $('#draft-tone').value = defaultTone(p);
@@ -1303,6 +1318,7 @@
     renderHistory(p);
     updateCopyPrompts();
     dlgIdeas.showModal();
+    updateContext(); // measures the box, so it has to be on screen
   }
 
   // Pick the tone (and therefore the default examples) that fits the relationship. It can still be changed per draft.
@@ -1343,7 +1359,7 @@
       h('button', {
         class: 'idea' + (i === ideasState.selected ? ' selected' : '') + (enter ? ' enter' : ''),
         style: enter ? '--i: ' + i : null,
-        onclick: () => { ideasState.selected = i; $('#ideas-custom').value = ''; renderIdeas(); },
+        onclick: () => { ideasState.selected = i; $('#ideas-custom').value = draftSession(ideasState.id).ask = ''; renderIdeas(); },
       },
         h('span', { class: 't' }, idea.title),
         h('span', { class: 'meta' }, `${idea.channel.replace('_', ' ')} · ${idea.effort} effort`),
@@ -1353,8 +1369,10 @@
   }
 
   // ---------- real options (web search) ----------
-  // Offered for ideas that involve going somewhere: in-person / other ideas, or one you typed yourself.
-  const canSearch = idea => !!idea && (typeof idea === 'string' || idea.channel === 'in_person' || idea.channel === 'other');
+  // Offered for ideas that involve going somewhere: in-person / other ideas, or a plan you typed yourself (not when
+  // what you typed is clearly a piece of writing).
+  const WRITING = /\b(comment|e-?mail|linkedin|post|repl(y|ies)|message|dm|thank|congrat|follow[- ]?up)/i;
+  const canSearch = idea => !!idea && (typeof idea === 'string' ? !WRITING.test(idea) : idea.channel === 'in_person' || idea.channel === 'other');
   const ideaKey = idea => (typeof idea === 'string' ? 's:' + idea : 'i:' + idea.title);
   const selectedOption = () => (ideasState.option != null ? ideasState.options[ideasState.option] : null);
 
@@ -1406,7 +1424,7 @@
     box.replaceChildren(...skeletonOptions(3));
     box.setAttribute('aria-busy', 'true');
     try {
-      const out = await NT.ai.findOptions(p, S.getSettings(), currentMode(), idea, $('#ideas-focus').value.trim());
+      const out = await NT.ai.findOptions(p, S.getSettings(), currentMode(), idea, contextText());
       setBusy(btn, st, false);
       if (!chosenIdea() || ideaKey(chosenIdea()) !== key) { renderOptions(); return; } // idea changed while searching
       ideasState.options = (out.options || []).filter(o => o && o.name).slice(0, 4);
@@ -1436,7 +1454,7 @@
     const p = byId(ideasState.id);
     const idea = chosenIdea();
     if (!canSearch(idea)) return;
-    copy(NT.prompts.optionsCopyPrompt(p, S.getSettings(), currentMode(), idea, $('#ideas-focus').value.trim()), $('#btn-copy-options-prompt'));
+    copy(NT.prompts.optionsCopyPrompt(p, S.getSettings(), currentMode(), idea, contextText()), $('#btn-copy-options-prompt'));
   });
 
   // Switching Build/Maintain here also updates the person's saved goal.
@@ -1451,20 +1469,27 @@
     $('#ideas-status').replaceChildren();
     $('#btn-gen-ideas').textContent = 'Suggest ideas';
   });
+  // Enter drafts straight away: no ideas step needed.
+  $('#ideas-custom').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('#btn-draft').click(); }
+  });
   $('#ideas-custom').addEventListener('input', () => {
+    draftSession(ideasState.id).ask = $('#ideas-custom').value;
     if ($('#ideas-custom').value.trim() && ideasState.selected != null) { ideasState.selected = null; renderIdeas(); }
     else updateOptionsBox();
   });
 
   $('#btn-gen-ideas').addEventListener('click', async () => {
     const p = byId(ideasState.id);
-    const btn = $('#btn-gen-ideas'), st = $('#ideas-status');
+    const btn = $('#btn-gen-ideas'), st = $('#ideas-status'), run = ideasState.run;
     setBusy(btn, st, true, 'Thinking of ideas…');
     const list = $('#ideas-list');
     list.replaceChildren(...skeletonIdeas(5));
     list.setAttribute('aria-busy', 'true');
     try {
-      ideasState.ideas = await NT.ai.suggestIdeas(p, S.getSettings(), currentMode(), $('#ideas-focus').value.trim(), ideasState.seen);
+      const ideas = await NT.ai.suggestIdeas(p, S.getSettings(), currentMode(), contextText(), ideasState.seen);
+      if (run !== ideasState.run) return; // the dialog was reopened, maybe for someone else
+      ideasState.ideas = ideas;
       ideasState.seen.push(...ideasState.ideas.map(i => i.title));
       ideasState.seen = ideasState.seen.slice(-40);
       ideasState.selected = null;
@@ -1473,57 +1498,162 @@
       btn.textContent = 'New ideas';
       st.textContent = 'Pick one, then draft a message.';
     } catch (err) {
+      if (run !== ideasState.run) return;
       renderIdeas(); // put back what was there
       setBusy(btn, st, false);
       showError(st, err);
     } finally {
-      list.removeAttribute('aria-busy');
+      if (run === ideasState.run) list.removeAttribute('aria-busy');
     }
   });
 
   $('#btn-copy-ideas-prompt').addEventListener('click', () => {
     const p = byId(ideasState.id);
-    copy(NT.prompts.ideasCopyPrompt(p, S.getSettings(), currentMode(), $('#ideas-focus').value.trim(), ideasState.seen), $('#btn-copy-ideas-prompt'));
+    copy(NT.prompts.ideasCopyPrompt(p, S.getSettings(), currentMode(), contextText(), ideasState.seen), $('#btn-copy-ideas-prompt'));
   });
 
-  function needIdea(st) {
-    const idea = chosenIdea();
-    if (!idea) { showError(st, new Error('Pick an idea above or type your own first.')); return null; }
-    return idea;
+  // ---------- context box ----------
+  const CONTEXT_WARN_WORDS = 3000;
+  const INPUT_PRICE = { 'claude-opus-5-5': 4, 'claude-sonnet-5-5': 2, 'claude-haiku-5-5': 0.1 }; // $ per million tokens
+  function updateContext() {
+    const box = $('#ideas-focus'), text = box.value.trim();
+    const words = NT.prompts.wordCount(text), n = x => x.toLocaleString();
+    $('#context-count').textContent = text ? `${n(words)} word${words === 1 ? '' : 's'} · ${n(text.length)} characters` : '';
+    $('#btn-context-clear').hidden = !box.value;
+    if (!CSS.supports('field-sizing', 'content')) { box.style.height = 'auto'; box.style.height = box.scrollHeight + 2 + 'px'; }
+    $('#btn-context-expand').hidden = !box.classList.contains('expanded') && box.scrollHeight <= box.clientHeight + 1;
+
+    const warn = $('#context-warn');
+    const sent = NT.prompts.trimContext(text);
+    warn.hidden = words <= CONTEXT_WARN_WORDS && !sent.trimmed;
+    if (warn.hidden) { warn.textContent = ''; return; }
+    // About 4 characters a token; the first read costs 25% extra because it's also saved to the cache.
+    const cents = sent.text.length / 4 * (INPUT_PRICE[S.getSettings().draftModel] || 2) * 1.25 / 1e6 * 100;
+    const cost = cents < 1 ? 'less than 1¢' : `about ${Math.round(cents)}¢`;
+    warn.textContent = sent.trimmed
+      ? `Too long to send in full: the middle will be left out, keeping about ${n(Math.round(NT.prompts.wordCount(sent.text) / 100) * 100)} words from the start and end. That adds ${cost} to the first draft. For better results, cut it down to the part you care about.`
+      : `Long context: this adds ${cost} to the first draft, and much less to redrafts within 5 minutes.`;
+  }
+  function setContextExpanded(on) {
+    $('#ideas-focus').classList.toggle('expanded', on);
+    const btn = $('#btn-context-expand');
+    btn.textContent = on ? 'Collapse' : 'Expand';
+    btn.setAttribute('aria-expanded', on);
+  }
+  $('#ideas-focus').addEventListener('input', () => { draftSession(ideasState.id).context = $('#ideas-focus').value; updateContext(); });
+  $('#btn-context-expand').addEventListener('click', () => {
+    setContextExpanded(!$('#ideas-focus').classList.contains('expanded'));
+    updateContext();
+  });
+  $('#btn-context-clear').addEventListener('click', () => {
+    const id = ideasState.id, old = $('#ideas-focus').value;
+    const put = text => {
+      draftSession(id).context = text;
+      if (ideasState.id === id) { $('#ideas-focus').value = text; updateContext(); }
+    };
+    setContextExpanded(false);
+    put('');
+    $('#ideas-focus').focus();
+    if (old.trim().length > 200) toast('Context cleared', { label: 'Undo', fn: () => put(old) });
+  });
+
+  // ---------- drafts ----------
+  const MAX_PREVIOUS = 5; // earlier drafts sent with a redraft
+  const currentDraft = () => { const s = draftSession(ideasState.id); return s.drafts[s.at] || null; };
+
+  function renderDraft() {
+    const { drafts, at } = draftSession(ideasState.id), d = drafts[at];
+    $('#draft-out').hidden = !d;
+    if (!d) return;
+    $('#draft-subject').value = d.subject;
+    $('#draft-subject').hidden = !d.hasSubject;
+    $('#draft-body').value = d.body;
+    $('#draft-nav').hidden = drafts.length < 2;
+    $('#draft-count').textContent = `${at + 1} of ${drafts.length}`;
+    $('#draft-label').textContent = d.label;
+    $('#btn-draft-prev').disabled = at === 0;
+    $('#btn-draft-next').disabled = at === drafts.length - 1;
+  }
+  function stepDraft(by) {
+    const s = draftSession(ideasState.id);
+    s.at = Math.max(0, Math.min(s.drafts.length - 1, s.at + by));
+    renderDraft();
+  }
+  $('#btn-draft-prev').addEventListener('click', () => stepDraft(-1));
+  $('#btn-draft-next').addEventListener('click', () => stepDraft(1));
+  // Edits belong to the version on screen, so they're still there when you flip back.
+  $('#draft-subject').addEventListener('input', () => { const d = currentDraft(); if (d) d.subject = $('#draft-subject').value; });
+  $('#draft-body').addEventListener('input', () => { const d = currentDraft(); if (d) d.body = $('#draft-body').value; });
+  $('#draft-feedback').addEventListener('input', () => { draftSession(ideasState.id).feedback = $('#draft-feedback').value; });
+  $('#draft-feedback').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('#btn-redraft').click(); }
+  });
+
+  // The request for what's in the dialog now. A redraft falls back to the idea behind the draft on screen, for when
+  // the idea list has been refreshed or the dialog reopened since.
+  function draftOptions({ redraft = false } = {}) {
+    const chosen = chosenIdea(), onScreen = currentDraft();
+    const idea = chosen || (redraft && onScreen ? onScreen.idea : null);
+    if (!idea) { showError($('#draft-status'), new Error('Type what you want to write, or pick a suggested idea first.')); return null; }
+    return { idea, option: chosen ? selectedOption() : onScreen.option, tone: $('#draft-tone').value, examples: currentExamples().text, context: contextText() };
   }
 
-  $('#btn-draft').addEventListener('click', async () => {
-    const p = byId(ideasState.id);
-    const btn = $('#btn-draft'), st = $('#draft-status');
-    const idea = needIdea(st);
-    if (!idea) return;
-    setBusy(btn, st, true, 'Drafting…');
-    const out = $('#draft-out'), wasHidden = out.hidden, skel = skeletonDraft();
+  // Earlier drafts of the same thing, so the next one is different. Draft message only counts drafts made with the same
+  // tone and context (change either and it starts fresh); Redraft counts them all.
+  function previousDrafts(session, opts, redraft) {
+    const same = session.drafts.filter(d => ideaKey(d.idea) === ideaKey(opts.idea)
+      && (redraft || (d.tone === opts.tone && d.context === opts.context)));
+    const onScreen = session.drafts[session.at];
+    let list = same.slice(-MAX_PREVIOUS);
+    if (redraft && same.includes(onScreen) && !list.includes(onScreen)) list = [onScreen, ...list.slice(1)];
+    return list.map(d => ({ subject: d.subject, body: d.body, feedback: d.feedback, current: d === onScreen }));
+  }
+
+  async function runDraft(btn, { redraft = false, count = 1, busy }) {
+    const p = byId(ideasState.id), session = draftSession(p.id), run = ideasState.run;
+    const st = $('#draft-status');
+    const opts = draftOptions({ redraft });
+    if (!opts) return;
+    const feedback = redraft ? $('#draft-feedback').value.trim() : '';
+    const previous = previousDrafts(session, opts, redraft);
+    setBusy(btn, st, true, busy);
+    for (const b of DRAFT_BTNS) $(b).disabled = true;
+    const out = $('#draft-out'), skel = skeletonDraft();
     out.before(skel);
     out.hidden = true;
     try {
-      const res = await NT.ai.draftMessage(p, S.getSettings(), currentMode(), NT.prompts.ideaWithOption(idea, selectedOption()), $('#draft-tone').value, currentExamples().text);
-      $('#draft-subject').value = res.subject || '';
-      $('#draft-subject').hidden = !res.subject;
-      $('#draft-body').value = res.body || '';
-      $('#draft-out').hidden = false;
+      const made = await NT.ai.draftMessages(p, S.getSettings(), currentMode(), { ...opts, previous, feedback, count });
+      session.at = session.drafts.length; // show the first new one
+      session.drafts.push(...made.map(d => ({
+        label: d.label || '', subject: d.subject || '', hasSubject: !!d.subject, body: d.body, feedback,
+        idea: opts.idea, option: opts.option, tone: opts.tone, context: opts.context,
+      })));
+      if (feedback && session.feedback.trim() === feedback) session.feedback = ''; // done; it stays noted on the draft
+      if (ideasState.id === p.id) $('#draft-feedback').value = session.feedback;
+      if (run !== ideasState.run) return;
       setBusy(btn, st, false);
-      st.textContent = 'Edit as needed, then copy and send.';
+      st.textContent = made.length > 1 ? `${made.length} angles: flip through them with the arrows.` : 'Edit as needed, then copy and send.';
     } catch (err) {
-      out.hidden = wasHidden;
+      if (run !== ideasState.run) return;
       setBusy(btn, st, false);
       showError(st, err);
     } finally {
       skel.remove();
+      if (run === ideasState.run) for (const b of DRAFT_BTNS) $(b).disabled = false;
+      // If someone else's dialog is open by now, the draft waits in this person's session.
+      if (ideasState.id === p.id) renderDraft();
     }
-  });
+  }
+  $('#btn-draft').addEventListener('click', e => runDraft(e.currentTarget, { busy: 'Drafting…' }));
+  $('#btn-angles').addEventListener('click', e => runDraft(e.currentTarget, { count: 3, busy: 'Drafting 3 angles…' }));
+  $('#btn-redraft').addEventListener('click', e => runDraft(e.currentTarget, { redraft: true, busy: 'Redrafting…' }));
 
   $('#btn-copy-draft-prompt').addEventListener('click', () => {
     const p = byId(ideasState.id);
-    const idea = needIdea($('#draft-status'));
-    if (!idea) return;
+    const opts = draftOptions();
+    if (!opts) return;
     $('#draft-status').replaceChildren();
-    copy(NT.prompts.draftCopyPrompt(p, S.getSettings(), currentMode(), NT.prompts.ideaWithOption(idea, selectedOption()), $('#draft-tone').value, currentExamples().text), $('#btn-copy-draft-prompt'));
+    copy(NT.prompts.draftCopyPrompt(p, S.getSettings(), currentMode(), opts), $('#btn-copy-draft-prompt'));
   });
 
   $('#btn-copy-draft').addEventListener('click', () => {
@@ -1533,10 +1663,12 @@
   });
 
   $('#btn-log-sent').addEventListener('click', () => {
-    const idea = chosenIdea();
+    const idea = currentDraft()?.idea || chosenIdea();
+    const channel = typeof idea === 'string'
+      ? (idea.match(/\b(linkedin|e-?mail|text)\b/i)?.[0] || '').toLowerCase().replace('-', '') : idea?.channel;
     const type = idea ? (typeof idea === 'string' ? idea : idea.title) : 'Sent message';
     // For a potential connection: how it was sent comes from the idea's channel, and the idea goes in the notes.
-    const how = { email: 'Email', linkedin: 'LinkedIn message', text: 'Text', call: 'Call', video_call: 'Call', in_person: 'In person', other: 'Other' }[idea?.channel];
+    const how = { email: 'Email', linkedin: 'LinkedIn message', text: 'Text', call: 'Call', video_call: 'Call', in_person: 'In person', other: 'Other' }[channel];
     openLog(ideasState.id, { type: type.slice(0, 100), how, note: idea ? type : '', onDone: () => dlgIdeas.close() });
   });
 
@@ -1639,7 +1771,7 @@
       examples: readExamples(),
       resume,
       resumeUpdatedAt: resume !== (prev.resume || '').trim() ? new Date().toISOString() : prev.resumeUpdatedAt,
-      model: fs.elements.model.value,
+      draftModel: fs.elements.draftModel.value, lightModel: fs.elements.lightModel.value,
     };
   }
   function saveNow() {
@@ -1789,7 +1921,7 @@
     const run = ++keyRun;
     keyMessage('busy', 'Checking…');
     try {
-      const r = await NT.ai.testKey(key, fs.elements.model.value);
+      const r = await NT.ai.testKey(key, [fs.elements.draftModel.value, fs.elements.lightModel.value]);
       if (run === keyRun) keyMessage(r.ok ? 'ok' : 'bad', r.ok ? 'Valid' : `Invalid: ${r.reason}`);
     } catch (err) {
       if (run === keyRun) keyMessage('bad', err.message || String(err));
@@ -1839,16 +1971,21 @@
     });
   });
 
-  const MODEL_HINTS = {
-    'claude-opus-5-5': ['Best quality', '~2–3¢'],
-    'claude-sonnet-5-5': ['Balanced', '~1¢'],
-    'claude-haiku-5-5': ['Cheapest', '<0.1¢'],
+  const MODEL_HINTS = { // [what it's like, per draft, per other request]
+    'claude-opus-5-5': ['Best quality', '~4¢', '~2–3¢'],
+    'claude-sonnet-5-5': ['Balanced', '~2¢', '~1¢'],
+    'claude-haiku-5-5': ['Cheapest', '<1¢', '<1¢'],
   };
-  function updateModelHint() {
-    const [what, cost] = MODEL_HINTS[fs.elements.model.value] || ['', ''];
-    $('#model-hint').replaceChildren(what, ' · ', h('span', { class: 'num' }, cost), ' per request');
+  function updateModelHints() {
+    const draft = MODEL_HINTS[fs.elements.draftModel.value] || ['', '', ''];
+    const light = MODEL_HINTS[fs.elements.lightModel.value] || ['', '', ''];
+    const num = t => h('span', { class: 'num' }, t);
+    $('#draft-model-hint').replaceChildren('Ideas and drafts. ', draft[0], ' · ', num(draft[1]), ' per draft');
+    $('#light-model-hint').replaceChildren('Goal ranking, business cards and finding real options. ', light[0], ' · ', num(light[2]), ' per request, plus 1¢ per web search');
   }
-  fs.elements.model.addEventListener('change', () => { updateModelHint(); keyRun++; keyMessage(); }); // a test result was for the old model
+  for (const sel of [fs.elements.draftModel, fs.elements.lightModel]) {
+    sel.addEventListener('change', () => { updateModelHints(); keyRun++; keyMessage(); }); // a test result was for the old models
+  }
 
   // ----- open -----
   function fillSettings() {
@@ -1857,7 +1994,7 @@
     const myJobs = Array.isArray(s.jobs) && s.jobs.length ? s.jobs : s.role ? [{ title: s.role, company: '' }] : [];
     fillRepeat(REPEAT.myJobs, myJobs.filter(j => j && typeof j === 'object'));
     fillRepeat(REPEAT.myOrgs, Array.isArray(s.orgs) ? s.orgs : []);
-    for (const k of ['name', 'location', 'goal', 'bio', 'university', 'major', 'resume', 'model']) fs.elements[k].value = s[k] || '';
+    for (const k of ['name', 'location', 'goal', 'bio', 'university', 'major', 'resume', 'draftModel', 'lightModel']) fs.elements[k].value = s[k] || '';
     fs.elements.student.checked = !!s.student;
     updateMyStudentFields();
     interests.set(s.interests);
@@ -1873,7 +2010,7 @@
     keyMessage();
     setResumeExpanded(false);
     updateResumeStatus();
-    updateModelHint();
+    updateModelHints();
     dirty = false;
     setStatus('');
   }
@@ -2039,7 +2176,7 @@
     }
     // Restore "About you" if this browser doesn't have it yet.
     const s = S.getSettings();
-    if (pendingImport.me && !s.name) S.saveSettings({ ...s, ...pendingImport.me, apiKey: s.apiKey, model: s.model });
+    if (pendingImport.me && !s.name) S.saveSettings({ ...s, ...pendingImport.me, apiKey: s.apiKey, draftModel: s.draftModel, lightModel: s.lightModel });
     dlgImport.close();
     persistAnimated();
     toast(replace ? `Replaced everyone with ${incoming.length} imported people` : `Imported ${incoming.length} people`, {
@@ -2338,7 +2475,8 @@
   themedSelect(fp.followUpPreset);
   themedSelect(fo.elements.how);
   themedSelect(fo.elements.followUpPreset);
-  themedSelect(fs.elements.model);
+  themedSelect(fs.elements.draftModel);
+  themedSelect(fs.elements.lightModel);
   $('#draft-examples summary').append(ico('chevron-down', { cls: 'chev' }));
   themedSelect($('#filter'), { fit: true });
   themedSelect($('#sort'), { fit: true });

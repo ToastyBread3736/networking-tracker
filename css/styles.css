@@ -360,6 +360,21 @@ legend { font-size: var(--text-xs); color: var(--text-2); font-weight: var(--wei
 .idea .d { grid-column: 1 / -1; color: var(--text); font-size: var(--text-sm); }
 .idea .w { grid-column: 1 / -1; color: var(--text-2); font-size: var(--text-xs); }
 .custom-idea { margin-top: var(--space-3); }
+.ideas-ask { font-size: var(--text-sm); }
+.context-head { display: flex; align-items: center; gap: var(--space-1); min-height: 30px; }
+.context-head label { flex: 1; min-width: 0; }
+/* grows with the text up to a limit, then scrolls inside */
+.context-box { field-sizing: content; min-height: calc(3lh + var(--space-3)); max-height: 240px; resize: none; overflow-y: auto; }
+.context-box.expanded { max-height: 65vh; max-height: 65dvh; }
+.context-field small { display: block; margin-top: var(--space-1); }
+.context-field small:empty, .context-field small[hidden] { display: none; }
+.context-field .context-warn { color: var(--amber); font-size: var(--text-xs); text-wrap: pretty; }
+.draft-nav { display: flex; align-items: center; gap: var(--space-1); font-size: var(--text-sm); }
+.draft-nav[hidden] { display: none; }
+#draft-count { font-variant-numeric: tabular-nums; }
+#draft-label { min-width: 0; margin-left: var(--space-1); overflow-wrap: anywhere; }
+.redraft { display: flex; gap: var(--space-2); }
+.redraft input { flex: 1; min-width: 0; }
 #draft-out { display: flex; flex-direction: column; gap: var(--space-2); }
 .history { list-style: none; margin: 0; padding: 0; font-size: var(--text-sm); }
 .history li { padding: var(--space-1) 0; color: var(--text); }
