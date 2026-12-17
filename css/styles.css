@@ -813,7 +813,7 @@ button.copied { color: var(--green); }
 /* =====================================================================================================
    Hit areas (Fitts's law): small targets get an invisible larger hit box without changing the layout.
    ===================================================================================================== */
-.actions .ghost, .timeline .x, .row-x, .info-btn, .tag[data-t], .cal-nav, .combo-toggle, .date-toggle { position: relative; }
+.actions .ghost, .timeline .x, .info-btn, .tag[data-t], .cal-nav { position: relative; } /* .row-x is already absolute */
 .actions .ghost::after { content: ""; position: absolute; inset: -12px -1px; }   /* fills the row height */
 .timeline .x::after, .info-btn::after, .cal-nav::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
 .tag[data-t]::after { content: ""; position: absolute; inset: -6px -2px; }
