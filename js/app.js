@@ -1995,7 +1995,7 @@
   // ---------- export / import ----------
   function exportJSON() {
     const blob = new Blob([S.exportJSON(people)], { type: 'application/json' });
-    const a = h('a', { href: URL.createObjectURL(blob), download: `network-${S.todayISO()}.json` });
+    const a = h('a', { href: URL.createObjectURL(blob), download: `myorbit-${S.todayISO()}.json` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     toast(`Exported ${people.length} people`);

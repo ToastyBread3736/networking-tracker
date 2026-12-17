@@ -1,6 +1,6 @@
-# networking-tracker
+# MyOrbit
 
-A local web app for keeping track of your professional network, keeping it up, and growing it.
+MyOrbit is a local web app for keeping track of your professional network, keeping it up, and growing it.
 
 ## Run it
 
