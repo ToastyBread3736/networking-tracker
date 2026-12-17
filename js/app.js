@@ -186,11 +186,9 @@
   function visible() {
     const q = fold(view.query.trim());
     let list = people.filter(p => inTab(p) && matches(p, q));
-    if (view.tab === 'network') { // due dates and Build/Maintain don't apply to potential connections
-      if (view.filter === 'overdue') list = list.filter(p => S.dueInfo(p).days < 0);
-      else if (view.filter === 'soon') list = list.filter(p => S.dueInfo(p).days <= 7);
-      else if (view.filter === 'build' || view.filter === 'maintain') list = list.filter(p => p.mode === view.filter);
-    }
+    if (view.filter === 'overdue') list = list.filter(isOverdue);
+    else if (view.filter === 'soon') list = list.filter(p => S.dueInfo(p).days <= 7);
+    else if (view.filter === 'build' || view.filter === 'maintain') list = list.filter(p => p.mode === view.filter);
     const score = p => goalView.scores.get(p.id)?.score ?? -1; // unranked people go last
     // Potential connections: most recently met first; people you haven't met yet after, newest added first.
     const byMet = (a, b) => (b.metDate || '').localeCompare(a.metDate || '') || (b.createdAt || '').localeCompare(a.createdAt || '');
@@ -199,8 +197,8 @@
       goal: (a, b) => score(b) - score(a) || tiebreak(a, b),
       due: (a, b) => S.dueInfo(a).days - S.dueInfo(b).days,
       met: byMet,
-      // soonest deadline first; people without one after, most recently met first
-      contactBy: (a, b) => (a.contactBy || '9999').localeCompare(b.contactBy || '9999') || byMet(a, b),
+      // soonest Contact by or follow-up date first; people without one after, most recently met first
+      contactBy: (a, b) => (S.dueInfo(a).dueDate || '9999').localeCompare(S.dueInfo(b).dueDate || '9999') || byMet(a, b),
       name: (a, b) => fullName(a).localeCompare(fullName(b)),
       level: (a, b) => b.level - a.level || fullName(a).localeCompare(fullName(b)),
     }[view.sort];
@@ -236,15 +234,8 @@
       h('span', { class: 'tag more', hidden: true, tabindex: '0', 'aria-haspopup': 'true' }));
   }
 
-  // Days until a potential connection's Contact by date (negative = missed), or null if none is set.
-  function contactByDays(p) {
-    if (!p.prospect || !p.contactBy) return null;
-    const [y, m, d] = p.contactBy.split('-').map(Number);
-    const [ty, tm, td] = S.todayISO().split('-').map(Number);
-    return Math.round((new Date(y, m - 1, d) - new Date(ty, tm - 1, td)) / 86400000);
-  }
-  // Overdue = a network touchpoint past due, or a missed Contact by date.
-  const isOverdue = p => (p.prospect ? (contactByDays(p) ?? 0) < 0 : S.dueInfo(p).days < 0);
+  // Overdue = past the due date store.js works out: next touchpoint, Contact by, or follow-up after an outreach.
+  const isOverdue = p => S.dueInfo(p).days < 0;
   function whoCell(p) {
     const g = view.sort === 'goal' ? goalView.scores.get(p.id) : null;
     return h('div', { class: 'who', title: 'Edit', onclick: () => openPerson(p.id) },
@@ -261,31 +252,46 @@
 
   const LIST_HEAD = {
     network: [['Next'], ['Person'], ['Location', 'col-opt'], ['Level'], ['Relationship', 'col-opt'], ['Goal'], ['Tags', 'col-opt'], ['']],
-    potential: [['Met'], ['Person'], ['Where you met', 'col-opt'], ['Your ask'], ['Contact by'], ['Tags', 'col-opt'], ['']],
+    potential: [['Met'], ['Person'], ['Where you met', 'col-opt'], ['Your ask'], ['Status'], ['Tags', 'col-opt'], ['']],
   };
 
-  // Optional reach-out deadline: red once it has passed, amber within a week.
-  function contactByCell(p) {
-    if (!p.contactBy) return h('span', { class: 'by none' }, '—');
-    const days = contactByDays(p);
-    const status = days < 0 ? 'overdue' : days <= 7 ? 'soon' : 'ok';
-    const when = days < 0 ? `${-days}d overdue` : days === 0 ? 'today' : `in ${days}d`;
-    return h('span', { class: `by ${status}`, title: `Contact by ${p.contactBy} (${when})` }, shortDate(p.contactBy));
+  // "Emailed Dec 16", from a potential connection's latest outreach ('' if there isn't one).
+  const OUTREACH_VERB = { Email: 'Emailed', 'LinkedIn message': 'Messaged', Text: 'Texted', Call: 'Called', 'In person': 'Spoke' };
+  function outreachLabel(p) {
+    const { last } = S.outreachOf(p);
+    return last ? `${OUTREACH_VERB[last.type] || 'Reached out'} ${shortDate(last.date)}` : '';
+  }
+  // "Contact by Dec 20" or "Follow up Dec 23" ('' if no date is set).
+  function dueLabel(p) {
+    const { dueDate } = S.dueInfo(p);
+    return dueDate ? `${S.outreachOf(p).count ? 'Follow up' : 'Contact by'} ${shortDate(dueDate)}` : '';
+  }
+
+  // Where a potential connection stands, with the next date under it: red once it has passed, amber within a week.
+  function statusCell(p) {
+    const { count, last } = S.outreachOf(p);
+    const d = S.dueInfo(p), due = dueLabel(p);
+    const state = last ? outreachLabel(p) + (count > 1 ? ` · ${count} attempts` : '') : 'Not contacted';
+    const title = [last ? `${last.type}, ${last.date}${count > 1 ? ` (${count} attempts)` : ''}` : state, due && `${due} (${d.label.toLowerCase()})`];
+    return h('div', { class: 'status', title: title.filter(Boolean).join('\n') },
+      h('span', { class: 'state' + (last ? ' reached' : '') }, state),
+      due ? h('span', { class: `by ${d.status === 'today' ? 'soon' : d.status}` }, due) : null);
   }
 
   function prospectRow(p) {
     return h('div', { class: 'row prospect', 'data-id': p.id, style: vtName(p) },
       p.metDate
-        ? h('span', { class: 'due met', title: `Contact date: ${p.metDate}` }, shortDate(p.metDate))
+        ? h('span', { class: 'due met', title: `Date met: ${p.metDate}` }, shortDate(p.metDate))
         : h('span', { class: 'due notmet', title: "You haven't met yet" }, 'Not met'),
       whoCell(p),
       h('span', { class: 'loc col-opt', title: p.metAt }, p.metAt || '—'),
       h('span', { class: 'ask', title: p.ask }, p.ask || '—'),
-      contactByCell(p),
+      statusCell(p),
       tagsCell(p),
       h('div', { class: 'actions' },
-        h('button', { class: 'ghost promote', title: 'Move to your network', 'aria-label': 'Move to your network', onclick: () => openPromote(p.id) }, ico('arrow-right')),
-        h('button', { class: 'ghost', title: 'First-contact ideas & drafts', 'aria-label': 'First-contact ideas & drafts', onclick: () => openIdeas(p.id) }, ico('lightbulb')),
+        h('button', { class: 'ghost', title: 'Log outreach', 'aria-label': 'Log outreach', onclick: () => openLog(p.id) }, ico('check')),
+        h('button', { class: 'ghost promote', title: 'Had the meeting? Move them to your Network', 'aria-label': 'Move to your network', onclick: () => openPromote(p.id) }, ico('arrow-right')),
+        h('button', { class: 'ghost', title: 'Ideas & drafts', 'aria-label': 'Ideas & drafts', onclick: () => openIdeas(p.id) }, ico('lightbulb')),
         h('button', { class: 'ghost', title: 'Edit', 'aria-label': 'Edit', onclick: () => openPerson(p.id) }, ico('pencil'))),
     );
   }
@@ -413,7 +419,6 @@
     head.className = 'list-head' + (potential ? ' prospect' : '');
     head.replaceChildren(...LIST_HEAD[view.tab].map(([t, c]) => h('span', { class: c || null }, t)));
     head.hidden = !list.length;
-    filterBtn.hidden = potential;
     $('#btn-add span').textContent = potential ? 'Add potential connection' : 'Add person';
 
     const tabCount = potential ? people.length - net.length : net.length;
@@ -516,9 +521,11 @@
   let logCtx = null; // { id, onDone }
 
   // Opens the "what was it + notes" dialog. Used by ✓ in the list, the profile, and "Sent" in the ideas dialog.
-  function openLog(id, { type = '', onDone } = {}) {
+  // A potential connection gets the outreach dialog instead, with `how` and `note` as starting values.
+  function openLog(id, { type = '', how, note, onDone } = {}) {
     const p = byId(id);
     if (!p) return;
+    if (p.prospect) return openOutreach(p, { how, note, onDone });
     logCtx = { id, onDone };
     fl.reset();
     $('#log-title').textContent = `Log touchpoint with ${p.firstName}`;
@@ -558,6 +565,70 @@
     });
   });
 
+  // ---------- outreach to potential connections ----------
+  // Email, today, and their usual follow-up interval are already filled in and the button has focus, so logging
+  // an email is just Enter.
+  const dlgOutreach = $('#dlg-outreach');
+  const fo = $('#form-outreach');
+  let outreachCtx = null; // { id, onDone }
+
+  // The "3 days … Custom" picker, used in this dialog and in the person form.
+  function setFollowUp(form, days) {
+    const sel = form.elements.followUpPreset, v = String(days);
+    const preset = [...sel.options].some(o => o.value === v);
+    sel.value = preset ? v : 'custom';
+    form.elements.followUpCustom.value = preset ? '' : v;
+    updateFollowUpCustom(form);
+  }
+  function updateFollowUpCustom(form) {
+    const custom = form.elements.followUpPreset.value === 'custom', input = form.elements.followUpCustom;
+    input.hidden = !custom;
+    input.required = custom && !input.closest('label').hidden; // a hidden required field would block Save
+  }
+  const readFollowUp = form => Number(form.elements.followUpPreset.value === 'custom' ? form.elements.followUpCustom.value : form.elements.followUpPreset.value);
+
+  function openOutreach(p, { how = 'Email', note = '', onDone } = {}) {
+    outreachCtx = { id: p.id, onDone };
+    fo.reset();
+    $('#outreach-title').textContent = `Log outreach to ${p.firstName}`;
+    fo.elements.how.value = how;
+    fo.elements.date.value = S.todayISO();
+    fo.elements.date.max = S.todayISO();
+    fo.elements.note.value = note;
+    setFollowUp(fo, p.followUpDays);
+    dlgOutreach.showModal();
+    fo.querySelector('button[type=submit]').focus();
+  }
+
+  fo.addEventListener('change', e => {
+    if (e.target.name !== 'followUpPreset') return;
+    updateFollowUpCustom(fo);
+    if (!fo.elements.followUpCustom.hidden) fo.elements.followUpCustom.focus();
+  });
+
+  fo.addEventListener('submit', e => {
+    e.preventDefault();
+    const p = byId(outreachCtx?.id);
+    if (!p) return dlgOutreach.close();
+    const entry = { id: S.uid(), date: fo.elements.date.value, type: fo.elements.how.value, note: fo.elements.note.value.trim(), outreach: true };
+    const prev = { history: p.history, followUpDays: p.followUpDays };
+    p.history = [...p.history, entry].sort((a, b) => a.date.localeCompare(b.date)).slice(-50);
+    p.followUpDays = readFollowUp(fo);
+    p.updatedAt = new Date().toISOString();
+    persistAnimated();
+    flashRow(p.id);
+    syncPersonForm(p);
+    refreshTouchViews(p);
+    dlgOutreach.close();
+    const done = outreachCtx.onDone;
+    outreachCtx = null;
+    if (done) done();
+    toast(`Logged outreach to ${p.firstName}. ${dueLabel(p)}`, {
+      label: 'Undo',
+      fn: () => { Object.assign(p, prev); persistAnimated(); syncPersonForm(p); refreshTouchViews(p); flashRow(p.id); },
+    });
+  });
+
   function deleteTouch(p, entryId) {
     const entry = p.history.find(x => x.id === entryId);
     if (!entry) return;
@@ -575,7 +646,9 @@
   }
 
   function syncPersonForm(p) {
-    if (dlgPerson.open && editingId === p.id) fp.lastTouch.value = p.lastTouch || '';
+    if (!dlgPerson.open || editingId !== p.id) return;
+    fp.lastTouch.value = p.lastTouch || '';
+    if (p.prospect) { setFollowUp(fp, p.followUpDays); updateContactFields(p); }
   }
   function refreshTouchViews(p) {
     if (dlgPerson.open && editingId === p.id) renderTimeline(p);
@@ -584,14 +657,15 @@
 
   function renderTimeline(p) {
     $('#person-touches').hidden = false;
+    $('#btn-person-log span').textContent = p.prospect ? 'Log outreach' : 'Log touchpoint';
     const items = [...p.history].reverse().map(x =>
       h('li', {},
         h('span', { class: 'd', title: x.date }, shortDate(x.date)),
-        h('span', { class: 't' }, x.type),
+        h('span', { class: 't' }, x.type, x.outreach ? h('span', { class: 'tag-o' }, ' · outreach') : null),
         h('button', { type: 'button', class: 'ghost x', title: 'Delete this touchpoint', 'aria-label': 'Delete this touchpoint', onclick: () => deleteTouch(p, x.id) }, ico('x', { size: 14 })),
         x.note ? h('span', { class: 'n' }, x.note) : null));
     $('#person-touch-list').replaceChildren(...(items.length ? items
-      : [h('li', {}, h('span', { class: 'empty-t' }, 'No touchpoints logged yet.'))]));
+      : [h('li', {}, h('span', { class: 'empty-t' }, p.prospect ? 'No outreach logged yet.' : 'No touchpoints logged yet.'))]));
   }
 
   // ---------- add / edit dialog ----------
@@ -660,13 +734,27 @@
     $(cfg.box).after(cfg.addBtn);
   }
 
-  // A potential connection uses the same form with Where you met / Contact date / Your ask instead of the
-  // touchpoint schedule, level, Build/Maintain, interests and touchpoints. Hidden fields keep their values.
+  // A potential connection uses the same form with Where you met / Date met / Your ask instead of the
+  // touchpoint schedule, level, Build/Maintain and interests. Hidden fields keep their values.
   let editingProspect = false;
   function setFormKind(prospect) {
     editingProspect = prospect;
     fp.querySelectorAll('.net-only').forEach(el => (el.hidden = prospect));
     fp.querySelectorAll('.prospect-only').forEach(el => (el.hidden = !prospect));
+    setMeetingFields(false);
+  }
+  // Contact by matters until the first outreach; after that the follow-up frequency takes its place.
+  function updateContactFields(p) {
+    const contacted = !!p && S.outreachOf(p).count > 0;
+    $('#contact-by-field').hidden = !editingProspect || contacted;
+    $('#follow-up-field').hidden = !editingProspect || !contacted;
+    updateFollowUpCustom(fp);
+  }
+  // Moving to the network asks about the meeting, which becomes the last touchpoint.
+  function setMeetingFields(on) {
+    $('#meeting-fields').hidden = !on;
+    if (on) $('#last-touch-field').hidden = true;
+    fp.elements.meetType.required = fp.elements.meetDate.required = on;
   }
 
   const submitBtn = fp.querySelector('button[type=submit]');
@@ -700,7 +788,9 @@
     fp.frequencyCustom.value = PRESETS.includes(f) ? '' : f;
     updateFreqCustom();
     updateLevelHint();
-    if (p && !isProspect) renderTimeline(p);
+    setFollowUp(fp, v.followUpDays || 7);
+    updateContactFields(isProspect ? p : null);
+    if (p) renderTimeline(p);
     else $('#person-touches').hidden = true;
     dlgPerson.showModal();
     fp.firstName.focus();
@@ -714,6 +804,7 @@
     if (e.target.name === 'student') updateStudentFields();
     if (e.target.name === 'level') updateLevelHint();
     if (e.target.name === 'frequencyPreset') updateFreqCustom();
+    if (e.target.name === 'followUpPreset') updateFollowUpCustom(fp);
   });
 
   fp.addEventListener('submit', e => {
@@ -721,6 +812,7 @@
     const fd = new FormData(fp);
     const raw = Object.fromEntries(fd.entries());
     raw.frequencyDays = raw.frequencyPreset === 'custom' ? raw.frequencyCustom : raw.frequencyPreset;
+    raw.followUpDays = readFollowUp(fp);
     raw.jobs = readRepeat(REPEAT.jobs);
     raw.orgs = readRepeat(REPEAT.orgs);
     raw.student = fp.elements.student.checked;
@@ -728,6 +820,11 @@
     const existing = editingId ? byId(editingId) : null;
     if (existing) {
       raw.id = existing.id; raw.createdAt = existing.createdAt; raw.history = existing.history;
+    }
+    if (promoting && existing) {
+      // The meeting is their first network touchpoint; outreach stays in the history before it.
+      raw.history = [...existing.history, { id: S.uid(), date: raw.meetDate, type: raw.meetType, note: raw.meetNote }];
+      raw.lastTouch = raw.history.map(x => x.date).sort().pop();
     }
     if (editingProspect) raw.lastTouch = ''; // no touchpoint schedule until they're moved to the network
     const p = S.normalize(raw);
@@ -756,28 +853,32 @@
 
   $('#btn-person-log').addEventListener('click', () => openLog(editingId));
 
-  // Potential → Network. The form switches to the full network version (level, touchpoint frequency, last
-  // touchpoint, Build/Maintain, interests) with starting values filled in, and its button reads "Move to network".
+  // Potential → Network, once you've actually met. The form asks what the meeting was and switches to the full
+  // network version (level, touchpoint frequency, Build/Maintain, interests) with starting values filled in, and
+  // its button reads "Move to network".
   // Nothing changes until that's clicked; Cancel leaves them in Potential connections.
   let promoting = null; // the prospect as it was before the move, for Undo
   function enterPromote() {
     const p = byId(editingId);
     if (!p || !p.prospect) return;
     promoting = { ...p };
-    setFormKind(false); // shows the network fields, hides Where you met / Contact date / ask (their values are kept)
+    setFormKind(false); // shows the network fields, hides Where you met / Date met / ask (their values are kept)
+    updateContactFields(null);
+    setMeetingFields(true);
     $('#person-title').textContent = `Move ${fullName(p)} to your network`;
     $('#btn-delete').hidden = true;
     $('#person-touches').hidden = true;
     submitBtn.textContent = 'Move to network';
-    // Starting values: a new connection, touchpoint clock starting at the day you met (or today).
+    // Starting values: a meeting today with a new connection, next touchpoint in a quarter.
     fp.querySelector('input[name=level][value="1"]').checked = true;
     fp.querySelector('input[name=mode][value="build"]').checked = true;
-    fp.elements.lastTouch.value = p.metDate || S.todayISO();
+    fp.elements.meetDate.value = fp.elements.meetDate.max = S.todayISO();
     fp.frequencyPreset.value = '90';
     fp.frequencyCustom.value = '';
     updateFreqCustom();
     updateLevelHint();
-    fp.querySelector('input[name=level]:checked').focus();
+    dlgPerson.scrollTop = 0; // the meeting fields are at the top
+    fp.elements.meetType.focus();
   }
   function openPromote(id) {
     openPerson(id);
@@ -873,8 +974,8 @@
     fieldRow('email', 'Email', d.email, cur('email'));
     fieldRow('phone', 'Phone', d.phone, cur('phone'));
     fieldRow('linkedin', 'LinkedIn URL', d.linkedin, cur('linkedin'));
-    // A business card usually means you just met: offer today as the contact date for a potential connection.
-    if (d.contactDate && editingProspect) fieldRow('metDate', 'Contact date', d.contactDate, cur('metDate'));
+    // A business card usually means you just met: offer today as the date met for a potential connection.
+    if (d.dateMet && editingProspect) fieldRow('metDate', 'Date met', d.dateMet, cur('metDate'));
 
     // Work: pick up to 3 roles; current ones are ticked when the form has no work yet.
     if (d.experience.length) {
@@ -936,7 +1037,7 @@
     const filled = [];
     if (on('name')) { fp.elements.firstName.value = d.firstName; fp.elements.lastName.value = d.lastName; filled.push('name'); }
     for (const k of ['location', 'email', 'phone', 'linkedin']) if (on(k)) { fp.elements[k].value = d[k]; filled.push(k === 'linkedin' ? 'LinkedIn URL' : k); }
-    if (on('metDate')) { fp.elements.metDate.value = d.contactDate; filled.push('contact date'); }
+    if (on('metDate')) { fp.elements.metDate.value = d.dateMet; filled.push('date met'); }
     const jobs = [...fli.querySelectorAll('input[name=job]:checked')].map(c => d.experience[Number(c.value)]).slice(0, 3);
     if (jobs.length) { fillRepeat(REPEAT.jobs, jobs.map(x => ({ title: x.title, company: x.company }))); filled.push('work'); }
     if (on('student')) {
@@ -1084,7 +1185,7 @@
       education: [],
       notesText,
       notesKey: c.website || c.address || '',
-      contactDate: S.todayISO(),
+      dateMet: S.todayISO(),
     };
   }
 
@@ -1178,13 +1279,12 @@
     const d = S.dueInfo(p);
     $('#ideas-sub').textContent = (p.prospect
       ? [p.jobs.map(j => S.jobLabel(j)).join(' & '), 'Potential connection',
-         p.metAt ? `met at ${p.metAt}` : null, p.metDate ? `on ${p.metDate}` : "haven't met"]
+         p.metAt ? `met at ${p.metAt}` : null, p.metDate ? `on ${p.metDate}` : "haven't met", outreachLabel(p), dueLabel(p)]
       : [p.jobs.map(j => S.jobLabel(j)).join(' & '), p.relationship, `Level ${p.level}`,
          `last touch ${S.sinceLabel(p)}`, d.label.toLowerCase()]
     ).filter(Boolean).join(' · ');
-    // Potential connections only get first-contact ideas: no Build/Maintain choice and no touchpoint logging yet.
+    // Potential connections get first-contact or follow-up ideas, so there's no Build/Maintain choice.
     $('#ideas-mode').hidden = p.prospect;
-    $('#btn-log-sent').hidden = p.prospect;
     dlgIdeas.querySelector(`input[name=ideasMode][value="${p.prospect ? 'build' : p.mode}"]`).checked = true;
     $('#ideas-focus').value = '';
     $('#ideas-custom').value = '';
@@ -1435,7 +1535,9 @@
   $('#btn-log-sent').addEventListener('click', () => {
     const idea = chosenIdea();
     const type = idea ? (typeof idea === 'string' ? idea : idea.title) : 'Sent message';
-    openLog(ideasState.id, { type: type.slice(0, 100), onDone: () => dlgIdeas.close() });
+    // For a potential connection: how it was sent comes from the idea's channel, and the idea goes in the notes.
+    const how = { email: 'Email', linkedin: 'LinkedIn message', text: 'Text', call: 'Call', video_call: 'Call', in_person: 'In person', other: 'Other' }[idea?.channel];
+    openLog(ideasState.id, { type: type.slice(0, 100), how, note: idea ? type : '', onDone: () => dlgIdeas.close() });
   });
 
   // ---------- settings ----------
@@ -2233,28 +2335,35 @@
     return btn;
   }
   themedSelect(fp.frequencyPreset);
+  themedSelect(fp.followUpPreset);
+  themedSelect(fo.elements.how);
+  themedSelect(fo.elements.followUpPreset);
   themedSelect(fs.elements.model);
   $('#draft-examples summary').append(ico('chevron-down', { cls: 'chev' }));
-  const filterBtn = themedSelect($('#filter'), { fit: true });
+  themedSelect($('#filter'), { fit: true });
   themedSelect($('#sort'), { fit: true });
   // The ideas dialog is closed now, so fit can't measure the options; CSS gives this one its fixed width instead.
   themedSelect($('#draft-tone'), { fit: true }).classList.add('tone-btn');
 
   // ---------- Network / Potential tabs ----------
-  // Each tab keeps its own sort; sorts that don't apply to a tab (Next touchpoint, Level vs. Contact date) are hidden.
+  // Each tab keeps its own sort and filter; choices that don't apply to a tab (Level, Building vs. Date met) are hidden.
   const tabSort = { network: 'due', potential: 'met' };
+  const tabFilter = { network: 'all', potential: 'all' };
+  const tabOptions = tab => {
+    for (const o of [...$('#sort').options, ...$('#filter').options]) o.hidden = !!o.dataset.tab && o.dataset.tab !== tab;
+  };
   function setTab(tab) {
     if (tab === view.tab) return;
     tabSort[view.tab] = view.sort;
+    tabFilter[view.tab] = view.filter;
     view.tab = tab;
-    const sortSel = $('#sort');
-    for (const o of sortSel.options) o.hidden = !!o.dataset.tab && o.dataset.tab !== tab;
-    view.sort = tabSort[tab];
-    sortSel.value = view.sort;
+    tabOptions(tab);
+    $('#sort').value = view.sort = tabSort[tab];
+    $('#filter').value = view.filter = tabFilter[tab];
     render();
   }
   document.querySelectorAll('.tabs .tab').forEach(t => t.addEventListener('click', () => setTab(t.dataset.tab)));
-  for (const o of $('#sort').options) o.hidden = !!o.dataset.tab && o.dataset.tab !== view.tab;
+  tabOptions(view.tab);
 
   // ---------- command menu (Ctrl+K / ⌘K) ----------
   // One place to find anyone and run any action from the keyboard. With nothing typed it shows the common actions
@@ -2265,7 +2374,7 @@
   const kbd = (...keys) => h('span', { class: 'keys' }, keys.map(k => h('kbd', {}, k)));
   $('#cmd-foot').append(
     h('span', {}, kbd('↑', '↓'), ' move'), h('span', {}, kbd('↵'), ' open'),
-    h('span', { class: 'person-hint' }, kbd(MOD, '↵'), ' ideas & drafts'), h('span', { class: 'person-hint log-hint' }, kbd('Alt', '↵'), ' log touchpoint'));
+    h('span', { class: 'person-hint' }, kbd(MOD, '↵'), ' ideas & drafts'), h('span', { class: 'person-hint log-hint' }, kbd('Alt', '↵'), h('span', { id: 'cmd-log-label' }, ' log touchpoint')));
 
   const cmdActions = () => [
     { icon: 'plus', label: 'Add person', words: 'new create contact', keys: ['N'], common: true, run: () => openPerson() },
@@ -2284,19 +2393,18 @@
     const hit = text => words.every(w => text.includes(w));
     // Nothing typed: only the five most-used actions, so the list stays short; the rest appear when you type.
     const acts = cmdActions().filter(a => (q ? hit(fold(a.label + ' ' + a.words)) : a.common));
-    const due = p => (p.prospect ? (contactByDays(p) ?? 9999) : S.dueInfo(p).days);
     const ppl = q
       ? people.map(p => ({ p, name: fold(fullName(p)) }))
           .filter(x => hit(fold([fullName(x.p), ...x.p.jobs.flatMap(j => [j.title, j.company]), x.p.location, x.p.metAt, ...x.p.tags].join(' '))))
           .sort((a, b) => (b.name.startsWith(q) - a.name.startsWith(q)) || a.name.localeCompare(b.name))
           .slice(0, 8).map(x => x.p)
-      : people.filter(isOverdue).sort((a, b) => due(a) - due(b)).slice(0, 5);
+      : people.filter(isOverdue).sort((a, b) => S.dueInfo(a).days - S.dueInfo(b).days).slice(0, 5);
     const personItem = p => {
       const late = isOverdue(p);
-      const when = p.prospect ? (p.contactBy ? (late ? 'Contact by ' + shortDate(p.contactBy) + ' (missed)' : 'Contact by ' + shortDate(p.contactBy)) : 'Potential connection') : S.dueInfo(p).label;
+      const when = p.prospect ? (dueLabel(p) ? dueLabel(p) + (late ? ' (missed)' : '') : 'Potential connection') : S.dueInfo(p).label;
       return {
         icon: 'user', label: fullName(p), sub: subtitle(p) === '—' ? '' : subtitle(p), when, late, person: p,
-        run: () => openPerson(p.id), alt: p.prospect ? null : () => openLog(p.id), mod: () => openIdeas(p.id),
+        run: () => openPerson(p.id), alt: () => openLog(p.id), mod: () => openIdeas(p.id),
       };
     };
     const groups = q
@@ -2334,7 +2442,7 @@
     const it = cmdItems[cmdActive];
     if (it) cmdInput.setAttribute('aria-activedescendant', 'cmd-' + cmdActive); else cmdInput.removeAttribute('aria-activedescendant');
     dlgCmd.classList.toggle('on-person', !!it?.person);
-    dlgCmd.classList.toggle('on-prospect', !!it?.person?.prospect); // no touchpoint log for potential connections
+    $('#cmd-log-label').textContent = it?.person?.prospect ? ' log outreach' : ' log touchpoint';
   }
   function cmdRun(i, e = {}) {
     const it = cmdItems[i];

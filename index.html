@@ -16,12 +16,12 @@
         <option value="all">All</option>
         <option value="overdue">Overdue</option>
         <option value="soon">Due in 7 days</option>
-        <option value="build">Building</option>
-        <option value="maintain">Maintaining</option>
+        <option value="build" data-tab="network">Building</option>
+        <option value="maintain" data-tab="network">Maintaining</option>
       </select>
       <select id="sort" aria-label="Sort">
         <option value="due" data-tab="network">Next touchpoint</option>
-        <option value="met" data-tab="potential">Contact date</option>
+        <option value="met" data-tab="potential">Date met</option>
         <option value="contactBy" data-tab="potential">Contact by</option>
         <option value="name">Name</option>
         <option value="level" data-tab="network">Level</option>
@@ -53,13 +53,32 @@
         <input type="file" id="li-file" accept=".pdf,application/pdf" hidden>
       </div>
       <div class="grid">
+        <div id="meeting-fields" class="full grid meeting-box" hidden>
+          <label>What was the meeting?<input name="meetType" list="touch-types" placeholder="Coffee chat"></label>
+          <label>Date<input name="meetDate" type="date"></label>
+          <label class="full">Meeting notes
+            <textarea name="meetNote" rows="3" placeholder="What you talked about, what you learned about them, any follow-ups…"></textarea>
+          </label>
+        </div>
         <label>First name<input name="firstName" required></label>
         <label>Last name<input name="lastName"></label>
         <label class="prospect-only">Where you met
           <input name="metAt" placeholder="ANS career fair, LinkedIn, their talk…">
         </label>
-        <label class="prospect-only">Contact date<input name="metDate" type="date"></label>
-        <label class="prospect-only">Contact by<input name="contactBy" type="date"></label>
+        <label class="prospect-only">Date met<input name="metDate" type="date"></label>
+        <label class="prospect-only" id="contact-by-field">Contact by<input name="contactBy" type="date"></label>
+        <label class="prospect-only" id="follow-up-field" hidden>Follow-up frequency
+          <span class="inline">
+            <select name="followUpPreset">
+              <option value="3">3 days</option>
+              <option value="7" selected>1 week</option>
+              <option value="14">2 weeks</option>
+              <option value="30">1 month</option>
+              <option value="custom">Custom…</option>
+            </select>
+            <input name="followUpCustom" type="number" min="1" max="3650" placeholder="days" aria-label="Follow up in, days" hidden>
+          </span>
+        </label>
         <span class="prospect-only" aria-hidden="true"></span>
         <label class="prospect-only full">Your ask
           <textarea name="ask" rows="2" placeholder="Learn how they got into detector R&D and whether their group takes summer interns"></textarea>
@@ -82,7 +101,7 @@
         <label>Nature of relationship
           <input name="relationship" list="relationship-options" placeholder="Pick or type">
         </label>
-        <label class="net-only">Last touchpoint<input name="lastTouch" type="date"></label>
+        <label class="net-only" id="last-touch-field">Last touchpoint<input name="lastTouch" type="date"></label>
         <label class="net-only">Touchpoint frequency
           <span class="inline">
             <select name="frequencyPreset">
@@ -134,7 +153,7 @@
       </section>
       <div class="dlg-actions">
         <button type="button" id="btn-delete" class="danger" hidden>Delete</button>
-        <button type="button" id="btn-promote" class="prospect-only" hidden title="Move them to your Network tab with a touchpoint schedule">Move to network</button>
+        <button type="button" id="btn-promote" class="prospect-only" hidden title="Had the meeting? Move them to your Network">Move to network</button>
         <span class="spacer"></span>
         <button type="button" data-close>Cancel</button>
         <button type="submit" class="primary">Save</button>
@@ -169,6 +188,46 @@
           <textarea name="note" rows="4" placeholder="What you talked about, what you learned about them, any follow-ups… e.g. They like getting a box of donuts every Sunday."></textarea>
         </label>
         <label class="check full"><input type="checkbox" name="toProfile"> Also add these notes to their profile notes</label>
+      </div>
+      <div class="dlg-actions">
+        <span class="spacer"></span>
+        <button type="button" data-close>Cancel</button>
+        <button type="submit" class="primary">Log it</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Log an outreach to a potential connection -->
+  <dialog id="dlg-outreach">
+    <form id="form-outreach" method="dialog">
+      <h2 id="outreach-title">Log outreach</h2>
+      <div class="grid">
+        <label>How
+          <select name="how">
+            <option>Email</option>
+            <option>LinkedIn message</option>
+            <option>Text</option>
+            <option>Call</option>
+            <option>In person</option>
+            <option>Other</option>
+          </select>
+        </label>
+        <label>Date<input name="date" type="date" required></label>
+        <label class="full">Follow up in
+          <span class="inline">
+            <select name="followUpPreset">
+              <option value="3">3 days</option>
+              <option value="7" selected>1 week</option>
+              <option value="14">2 weeks</option>
+              <option value="30">1 month</option>
+              <option value="custom">Custom…</option>
+            </select>
+            <input name="followUpCustom" type="number" min="1" max="3650" placeholder="days" aria-label="Follow up in, days" hidden>
+          </span>
+        </label>
+        <label class="full">Notes (optional)
+          <textarea name="note" rows="2" placeholder="What you asked or mentioned"></textarea>
+        </label>
       </div>
       <div class="dlg-actions">
         <span class="spacer"></span>

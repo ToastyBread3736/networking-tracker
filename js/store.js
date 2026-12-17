@@ -61,17 +61,42 @@
     return new Date(y, m - 1, d);
   }
   function daysBetween(a, b) { return Math.round((b - a) / DAY); }
+  // Calendar days, not milliseconds, so a daylight-saving change can't land on the day before.
+  function addDays(iso, n) {
+    const d = parseISO(iso);
+    return toISO(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n));
+  }
+
+  // Outreach to a potential connection lives in their touchpoint history, marked `outreach`.
+  // Returns the number of attempts and the latest one (null if you haven't contacted them).
+  function outreachOf(p) {
+    const list = p.history.filter(x => x.outreach);
+    return { count: list.length, last: list[list.length - 1] || null };
+  }
+
+  // When this person is next due, for both tabs ('' = no date):
+  //   network: last touchpoint + frequency
+  //   potential: last outreach + follow-up interval, or the Contact by date before any outreach
+  function dueDateOf(p) {
+    if (!p.prospect) return p.lastTouch ? addDays(p.lastTouch, p.frequencyDays) : '';
+    const { last } = outreachOf(p);
+    return last ? addDays(last.date, p.followUpDays) : p.contactBy;
+  }
 
   function dueInfo(p) {
-    if (!p.lastTouch) return { status: 'overdue', label: 'Due now', days: -100000, dueDate: null };
-    const due = new Date(parseISO(p.lastTouch).getTime() + p.frequencyDays * DAY);
-    const days = daysBetween(parseISO(todayISO()), due);
+    const dueDate = dueDateOf(p);
+    if (!dueDate) {
+      return p.prospect
+        ? { status: 'none', label: '', days: Infinity, dueDate: null } // no deadline set: never overdue
+        : { status: 'overdue', label: 'Due now', days: -100000, dueDate: null };
+    }
+    const days = daysBetween(parseISO(todayISO()), parseISO(dueDate));
     let status, label;
     if (days < 0) { status = 'overdue'; label = `${-days}d overdue`; }
     else if (days === 0) { status = 'today'; label = 'Today'; }
     else if (days <= 7) { status = 'soon'; label = `in ${days}d`; }
     else { status = 'ok'; label = days > 60 ? `in ${Math.round(days / 30)}mo` : `in ${days}d`; }
-    return { status, label, days, dueDate: toISO(due) };
+    return { status, label, days, dueDate };
   }
 
   function sinceLabel(p) {
@@ -121,6 +146,7 @@
     const metDate = /^\d{4}-\d{2}-\d{2}$/.test(raw.metDate || '') ? raw.metDate : '';
     const contactBy = /^\d{4}-\d{2}-\d{2}$/.test(raw.contactBy || '') ? raw.contactBy : '';
     const freq = Math.min(3650, Math.max(1, parseInt(raw.frequencyDays, 10) || 90));
+    const followUpDays = Math.min(3650, Math.max(1, parseInt(raw.followUpDays, 10) || 7));
     const lastTouch = /^\d{4}-\d{2}-\d{2}$/.test(raw.lastTouch || '') ? raw.lastTouch : '';
     // Repeatable entries. Older data stored a single job/company; fold that into jobs[0].
     let jobs = Array.isArray(raw.jobs)
@@ -132,7 +158,7 @@
       ? raw.orgs.filter(Boolean).map(o => ({ name: str(o.name, 150), role: str(o.role, 100) }))
           .filter(o => o.name).slice(0, 3)
       : [];
-    // Touchpoints: { id, date, type, note }. Older entries only had `note`, which held the type ("Touchpoint", an idea title).
+    // Touchpoints: { id, date, type, note, outreach? }. `outreach` marks messages sent before you connected. Older entries only had `note`, which held the type ("Touchpoint", an idea title).
     const history = Array.isArray(raw.history)
       ? raw.history
           .filter(h => h && /^\d{4}-\d{2}-\d{2}$/.test(h.date || ''))
@@ -141,6 +167,7 @@
             date: h.date,
             type: str(h.type, 100) || str(h.note, 100) || 'Touchpoint',
             note: 'type' in h ? str(h.note, 2000) : '',
+            ...(h.outreach === true ? { outreach: true } : {}),
           }))
           .sort((a, b) => a.date.localeCompare(b.date))
           .slice(-50)
@@ -165,8 +192,9 @@
       tags,
       prospect,
       metAt: str(raw.metAt, 200),   // where you met (potential connections)
-      metDate,                       // contact date, if you've met
-      contactBy,                     // optional: reach out to them by this date
+      metDate,                       // the day you met, if you have
+      contactBy,                     // optional: first reach out to them by this date
+      followUpDays,                  // after an outreach, follow up this many days later
       ask: str(raw.ask, 1000),       // what you want from the connection
       level,
       relationship: line(raw.relationship, 80),
@@ -243,7 +271,7 @@
 
   window.NT = window.NT || {};
   NT.store = {
-    LEVELS, uid, jobLabel, orgLabel, studyLabel, studentOrgs, todayISO, dueInfo, sinceLabel, normalize,
+    LEVELS, uid, jobLabel, orgLabel, studyLabel, studentOrgs, todayISO, dueInfo, outreachOf, sinceLabel, normalize,
     loadPeople, savePeople, getSettings, saveSettings, normalizeSettings, examplesText, TONES, exportJSON, parseImport,
     loadGoalRank, saveGoalRank, hash,
   };
